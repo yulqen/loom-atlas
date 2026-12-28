@@ -1,0 +1,162 @@
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import type { MachineFetch } from "@earendil-works/pi-roam/v1/environments";
+import { loomBlocks, loomHealth, loomNeighborhood, probeLoomEvents } from "../loom.ts";
+
+it("reads health through the supplied Machine fetch and omits the database path", async () => {
+	let asked = "";
+	const fetcher: MachineFetch = async (input) => {
+		asked = String(input);
+		return Response.json({ ok: true, service: "loom", dbPath: "/private/loom.sqlite" });
+	};
+	assert.deepEqual(await loomHealth(fetcher), { ok: true, service: "loom" });
+	assert.equal(asked, "http://127.0.0.1:8788/api/health");
+});
+
+it("reads block summaries through the supplied Machine fetch", async () => {
+	let asked = "";
+	const fetcher: MachineFetch = async (input) => {
+		asked = String(input);
+		return Response.json([
+			{
+				id: "blk_one",
+				kind: "thought",
+				space: "general",
+				title: "One",
+				body: "Body",
+				tags: [],
+				createdAt: 1_000,
+				updatedAt: 2_000,
+				lastTouchedAt: 3_000,
+			},
+		]);
+	};
+	assert.deepEqual(await loomBlocks(fetcher, { query: "one", space: "general", limit: 1 }), [
+		{
+			id: "blk_one",
+			kind: "thought",
+			space: "general",
+			title: "One",
+			body: "Body",
+			tags: [],
+			createdAt: 1_000,
+			updatedAt: 2_000,
+			lastTouchedAt: 3_000,
+		},
+	]);
+	assert.equal(asked, "http://127.0.0.1:8788/api/blocks?q=one&space=general&limit=1");
+});
+
+it("reads a neighborhood with its blocks and typed edges", async () => {
+	let asked = "";
+	const fetcher: MachineFetch = async (input) => {
+		asked = String(input);
+		return Response.json({
+			block: { id: "blk_one", kind: "thought", space: "general", title: "One", body: "Body", tags: ["a"] },
+			incoming: [
+				{
+					direction: "in",
+					edge: { id: "edg_in", fromId: "blk_two", toId: "blk_one", rel: "mentions", note: "source" },
+					block: { id: "blk_two", kind: "entity", space: "general", title: "Two", body: "Two body", tags: [] },
+				},
+			],
+			outgoing: [
+				{
+					direction: "out",
+					edge: { id: "edg_out", fromId: "blk_one", toId: "blk_three", rel: "raises_question", note: "" },
+					block: {
+						id: "blk_three",
+						kind: "question",
+						space: "general",
+						title: "Three",
+						body: "Three body",
+						tags: [],
+					},
+				},
+			],
+			openQuestions: [],
+			secondHop: [{ id: "blk_four", kind: "thought", space: "general", title: "Four", body: "Four body", tags: [] }],
+			secondEdges: [{ id: "edg_two", fromId: "blk_two", toId: "blk_four", rel: "about", note: "" }],
+		});
+	};
+	const result = await loomNeighborhood(fetcher, "blk one", 2);
+	assert.equal(asked, "http://127.0.0.1:8788/api/blocks/blk%20one/neighborhood?depth=2");
+	assert.deepEqual(result, {
+		block: { id: "blk_one", kind: "thought", space: "general", title: "One", body: "Body", tags: ["a"] },
+		incoming: [
+			{
+				direction: "in",
+				edge: { id: "edg_in", fromId: "blk_two", toId: "blk_one", rel: "mentions", note: "source" },
+				block: { id: "blk_two", kind: "entity", space: "general", title: "Two", body: "Two body", tags: [] },
+			},
+		],
+		outgoing: [
+			{
+				direction: "out",
+				edge: { id: "edg_out", fromId: "blk_one", toId: "blk_three", rel: "raises_question", note: "" },
+				block: {
+					id: "blk_three",
+					kind: "question",
+					space: "general",
+					title: "Three",
+					body: "Three body",
+					tags: [],
+				},
+			},
+		],
+		openQuestions: [],
+		secondHop: [{ id: "blk_four", kind: "thought", space: "general", title: "Four", body: "Four body", tags: [] }],
+		secondEdges: [{ id: "edg_two", fromId: "blk_two", toId: "blk_four", rel: "about", note: "" }],
+	});
+});
+
+it("rejects an unexpected Loom response", async () => {
+	const fetcher: MachineFetch = async () => Response.json({ ok: true, service: 42, dbPath: "x" });
+	await assert.rejects(loomHealth(fetcher), /unexpected response/);
+});
+
+it("reports a fetch that times out before SSE headers arrive", async () => {
+	const fetcher: MachineFetch = async (_input, init) =>
+		new Promise<Response>((_resolve, reject) => {
+			init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
+		});
+	const result = await probeLoomEvents(fetcher, 20);
+	assert.deepEqual(result, {
+		connected: false,
+		contentType: "",
+		outcome: "timeout-before-headers",
+		bytes: 0,
+	});
+});
+
+it("reports SSE headers that arrive before the first event", async () => {
+	const fetcher: MachineFetch = async () =>
+		new Response(new ReadableStream<Uint8Array>({ start: () => {} }), {
+			headers: { "content-type": "text/event-stream" },
+		});
+	const result = await probeLoomEvents(fetcher, 20);
+	assert.deepEqual(result, {
+		connected: true,
+		contentType: "text/event-stream",
+		outcome: "timeout-after-headers",
+		bytes: 0,
+	});
+});
+
+it("reads the first SSE chunk when one arrives", async () => {
+	const bytes = new TextEncoder().encode("data: {}\n\n");
+	const fetcher: MachineFetch = async () =>
+		new Response(
+			new ReadableStream<Uint8Array>({
+				start: (controller) => controller.enqueue(bytes),
+			}),
+			{ headers: { "content-type": "text/event-stream" } },
+		);
+	const result = await probeLoomEvents(fetcher, 1_000);
+	assert.deepEqual(result, {
+		connected: true,
+		contentType: "text/event-stream",
+		outcome: "data",
+		bytes: bytes.byteLength,
+	});
+});

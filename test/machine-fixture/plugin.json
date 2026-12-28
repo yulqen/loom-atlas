@@ -1,0 +1,6 @@
+{
+	"name": "lemon.loom-test-machine",
+	"version": "0.1.0",
+	"title": "Loom Atlas test Machine",
+	"description": "Test-only Machine connector for Loom Atlas server tests."
+}

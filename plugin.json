@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "lemon.loom",
+	"version": "0.1.0",
+	"title": "Loom Atlas",
+	"description": "Read-only, multi-view visualisation of Loom block graphs through Pi Roam Machines."
+}

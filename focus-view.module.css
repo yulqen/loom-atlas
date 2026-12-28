@@ -1,0 +1,363 @@
+/* Loom Atlas Focus: a direct graph workspace in Pi's semantic tokens. Desktop draws the neighborhood; a phone uses
+ * the same blocks and relations as lists. Type has three body steps, with the page title above them. */
+
+.view {
+	box-sizing: border-box;
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-medium);
+	inline-size: 100%;
+	max-inline-size: 1500px;
+	margin-inline: auto;
+	padding: var(--semantic-dimension-space-padding-large);
+	color: var(--semantic-color-text-primary);
+	font-family: var(--semantic-font-family-ui);
+}
+
+.header {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: var(--semantic-dimension-space-gap-medium);
+	padding-block-end: var(--semantic-dimension-space-padding-medium);
+	padding-inline-end: 3rem;
+	border-block-end: 1px solid var(--semantic-color-border-secondary);
+}
+
+.title {
+	margin: 0;
+	font-size: 1.75rem;
+	font-weight: 650;
+	letter-spacing: -0.03em;
+	line-height: 1.15;
+}
+
+.subtitle,
+.meta,
+.nodeKind,
+.edgeLabel {
+	color: var(--semantic-color-text-secondary);
+	font-size: 0.9375rem;
+	line-height: 1.4;
+}
+
+.subtitle,
+.meta {
+	margin: 0.25rem 0 0;
+}
+
+.intro {
+	max-inline-size: 65ch;
+	margin: 0;
+	font-size: 1rem;
+	line-height: 1.5;
+}
+
+.searchSection,
+.neighborhood {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-medium);
+	min-inline-size: 0;
+}
+
+.searchRow {
+	display: flex;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.searchField {
+	flex: 1;
+	min-inline-size: 0;
+}
+
+.results,
+.linkList {
+	grid-template-columns: minmax(0, 1fr);
+	display: grid;
+	gap: var(--semantic-dimension-space-gap-small);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.results {
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+}
+
+.results > li,
+.linkList > li {
+	min-inline-size: 0;
+}
+
+.resultButton {
+	box-sizing: border-box;
+	display: flex;
+	flex-direction: column;
+	gap: 0.375rem;
+	inline-size: 100%;
+	block-size: 100%;
+	padding: var(--semantic-dimension-space-padding-medium);
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-medium);
+	background: transparent;
+	color: var(--semantic-color-text-primary);
+	font-family: var(--semantic-font-family-ui);
+	min-inline-size: 0;
+	overflow: hidden;
+	text-align: start;
+	cursor: pointer;
+	transition:
+		border-color var(--semantic-transition-feedback),
+		background-color var(--semantic-transition-feedback);
+}
+
+.resultButton:hover {
+	border-color: var(--semantic-color-border-information);
+	background: var(--semantic-color-background-fill-ghost-hover);
+}
+
+.resultTitle,
+.nodeTitle {
+	overflow-wrap: anywhere;
+	display: -webkit-box;
+	overflow: hidden;
+	font-size: 1rem;
+	font-weight: 650;
+	line-height: 1.35;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+}
+
+.resultBody,
+.nodeBody {
+	overflow-wrap: anywhere;
+	display: -webkit-box;
+	overflow: hidden;
+	color: var(--semantic-color-text-secondary);
+	font-size: 0.9375rem;
+	line-height: 1.45;
+	white-space: pre-wrap;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 3;
+}
+
+.focusHeading h2,
+.lists h3,
+.questions h3 {
+	margin: 0;
+	font-size: 1.25rem;
+	line-height: 1.3;
+}
+
+.lists h3,
+.questions h3 {
+	font-size: 1rem;
+}
+
+.graph {
+	display: block;
+	inline-size: 100%;
+	block-size: auto;
+	overflow: visible;
+	animation: focus-in 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.nodeObject {
+	overflow: visible;
+}
+
+.nodeFrame {
+	position: relative;
+	inline-size: 100%;
+	block-size: 100%;
+}
+
+.resizeHandle {
+	position: absolute;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	inset-inline-end: 0;
+	inset-block-end: 0;
+	inline-size: 1.5rem;
+	block-size: 1.5rem;
+	cursor: nwse-resize;
+	touch-action: none;
+}
+
+.resizeHandle::after {
+	content: "";
+	position: absolute;
+	inset-inline-end: 0.35rem;
+	inset-block-end: 0.35rem;
+	inline-size: 0.65rem;
+	block-size: 0.65rem;
+	border-inline-end: 2px solid var(--semantic-color-text-secondary);
+	border-block-end: 2px solid var(--semantic-color-text-secondary);
+}
+
+.resizeHandle:focus-visible {
+	outline: 2px solid var(--semantic-color-border-information);
+	outline-offset: -2px;
+}
+
+.node {
+	box-sizing: border-box;
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	inline-size: 100%;
+	block-size: 100%;
+	padding: var(--semantic-dimension-space-padding-medium);
+	overflow: auto;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-medium);
+	background: var(--semantic-color-background-canvas);
+	color: var(--semantic-color-text-primary);
+	font-family: var(--semantic-font-family-ui);
+	text-align: start;
+}
+
+.node > * {
+	flex-shrink: 0;
+}
+
+button.node {
+	cursor: grab;
+	touch-action: none;
+}
+
+button.node:active {
+	cursor: grabbing;
+}
+
+button.node {
+	transition:
+		border-color var(--semantic-transition-feedback),
+		background-color var(--semantic-transition-feedback);
+}
+
+button.node:hover {
+	border-color: var(--semantic-color-border-information);
+	background: var(--semantic-color-background-fill-ghost-hover);
+}
+
+.centerNode {
+	border-color: var(--semantic-color-border-information);
+	background: color-mix(
+		in oklch,
+		var(--semantic-color-border-information) 5%,
+		var(--semantic-color-background-canvas)
+	);
+}
+
+.node .nodeTitle,
+.node .nodeBody {
+	display: block;
+	overflow: visible;
+	-webkit-line-clamp: unset;
+}
+
+.nodeBody {
+	-webkit-user-select: text;
+	user-select: text;
+}
+
+.timestamps {
+	display: flex;
+	flex-direction: column;
+	gap: 0.125rem;
+	margin-block-start: auto;
+	padding-block-start: 0.375rem;
+	border-block-start: 1px solid var(--semantic-color-border-secondary);
+}
+
+.timestamp {
+	color: var(--semantic-color-text-secondary);
+	font-size: 0.9375rem;
+	line-height: 1.35;
+}
+
+.timestamp > span {
+	font-weight: 600;
+}
+
+.edge {
+	fill: none;
+	stroke: var(--semantic-color-border-secondary);
+	stroke-width: 1.5;
+}
+
+.arrow {
+	fill: var(--semantic-color-border-secondary);
+}
+
+.edgeLabel {
+	fill: var(--semantic-color-text-secondary);
+	stroke: var(--semantic-color-background-canvas);
+	stroke-width: 4px;
+	paint-order: stroke;
+}
+
+.mobileFocus {
+	display: none;
+}
+
+.lists {
+	display: none;
+}
+
+.questions {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+@keyframes focus-in {
+	from {
+		opacity: 0;
+		transform: translateY(6px);
+	}
+}
+
+@media (max-width: 47.99rem) {
+	.view {
+		padding: var(--semantic-dimension-space-padding-medium);
+	}
+
+	.header,
+	.searchRow {
+		flex-direction: column;
+	}
+
+	.header {
+		padding-inline-end: 0;
+	}
+
+	.graph {
+		display: none;
+	}
+
+	.mobileFocus {
+		display: flex;
+		border-color: var(--semantic-color-border-information);
+	}
+
+	.lists {
+		display: grid;
+		gap: var(--semantic-dimension-space-gap-large);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.graph {
+		animation: none;
+	}
+
+	.resultButton,
+	button.node {
+		transition: none;
+	}
+}
