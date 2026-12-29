@@ -15,13 +15,7 @@ export function normalizeFilters(filters: Static<typeof AtlasFilters>): Static<t
 	const space = clean(filters.space);
 	const kind = clean(filters.kind)?.toLowerCase();
 	const relation = clean(filters.relation)?.toLowerCase();
-	const tags = [
-		...new Set(
-			filters.tags
-				.map((tag) => clean(tag.replace(/^#/, ""))?.toLowerCase())
-				.filter((tag): tag is string => tag !== undefined),
-		),
-	].sort();
+	const tags = [...new Set(filters.tags.map((tag) => normalizeTag(tag)).filter((tag) => tag !== ""))].sort();
 	return {
 		...(query === undefined ? {} : { query }),
 		...(space === undefined ? {} : { space }),
@@ -81,8 +75,9 @@ export function filterNeighborhood(
 	};
 }
 
-function normalizeTag(tag: string): string {
-	return tag.trim().replace(/^#/, "").toLowerCase();
+export function normalizeTag(tag: string): string {
+	const trimmed = tag.trim();
+	return (trimmed.startsWith("#") ? trimmed.slice(1) : trimmed).trim().toLowerCase();
 }
 
 function clean(value: string | undefined): string | undefined {

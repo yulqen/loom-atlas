@@ -7,6 +7,11 @@
 - Revision checks for saved-view updates/deletes and agent tools for listing and mutating views.
 - Optional connection filters on the agent Neighborhood tool.
 
+### Fixed
+
+- Tags accept both comma and semicolon separators, with readable validation instead of raw schema-pattern errors.
+- Apply view now reruns searches saved from the search screen instead of requiring another Search click.
+
 ### Changed
 
 - Atlas kind v2 accepts version-1 search and neighborhood holders while adding optional filters.

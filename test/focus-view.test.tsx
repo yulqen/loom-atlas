@@ -246,6 +246,7 @@ it("refuses a stale draft after another writer advances the live revision", asyn
 
 	await page.user.click(await page.screen.findByRole("button", { name: "Apply view" }));
 	await page.screen.findByText("Saved view applied.");
+	await page.loaded();
 	await page.user.clear(name);
 	await page.user.type(name, "Local after reapply");
 	await page.user.click(await page.screen.findByRole("button", { name: "Save view" }));
@@ -254,6 +255,73 @@ it("refuses a stale draft after another writer advances the live revision", asyn
 		assert.equal(other.savedViews.value.revision, 3);
 		assert.equal(other.savedViews.value.views[0]?.name, "Local after reapply");
 	});
+});
+
+it("applies a saved search without requiring another Search click", async () => {
+	const page = await componentPage({ as: "editor" });
+	await openAtlas(page);
+	const query = await page.screen.findByRole("textbox", { name: "Search blocks" });
+	const tags = await page.screen.findByRole("textbox", { name: "Tags" });
+	const search = await page.screen.findByRole("button", { name: "Search" });
+	await page.user.type(query, "one");
+	await page.user.type(tags, "ai");
+	await page.user.click(search);
+	await page.loaded();
+	await waitFor(() => assert.match(document.querySelector("[data-atlas-results]")?.textContent ?? "", /One/));
+
+	await page.user.type(await page.screen.findByRole("textbox", { name: "View name" }), "One AI");
+	await page.user.click(await page.screen.findByRole("button", { name: "Save view" }));
+	await page.screen.findByText("View saved.");
+	await page.loaded();
+
+	await page.user.clear(query);
+	await page.user.clear(tags);
+	await page.user.click(search);
+	await page.loaded();
+	await waitFor(() => assert.match(document.querySelector("[data-atlas-results]")?.textContent ?? "", /Two/));
+	const searches = page.calls.log.filter((call) => call.method === "search").length;
+
+	await page.user.click(await page.screen.findByRole("button", { name: "Apply view" }));
+	await page.loaded();
+	await page.screen.findByText("Saved view applied.");
+	await waitFor(() => {
+		assert.equal((query as HTMLInputElement).value, "one");
+		assert.equal((tags as HTMLInputElement).value, "ai");
+		const results = document.querySelector("[data-atlas-results]");
+		assert.match(results?.textContent ?? "", /One/);
+		assert.doesNotMatch(results?.textContent ?? "", /Two/);
+	});
+	assert.equal(page.calls.log.filter((call) => call.method === "search").length, searches + 1);
+});
+
+it("accepts comma and semicolon tag separators and explains invalid tags", async () => {
+	const page = await componentPage({ as: "editor" });
+	await openAtlas(page);
+	const tags = await page.screen.findByRole("textbox", { name: "Tags" });
+	const search = await page.screen.findByRole("button", { name: "Search" });
+
+	await page.user.type(tags, "ai, people");
+	await page.user.click(search);
+	await page.loaded();
+	await waitFor(() => assert.match(document.querySelector("[data-atlas-results]")?.textContent ?? "", /Two/));
+	assert.equal(document.querySelector("[data-error-line]")?.textContent ?? "", "");
+
+	await page.user.clear(tags);
+	await page.user.type(tags, "ai; people");
+	await page.user.click(search);
+	await page.loaded();
+	await waitFor(() => assert.match(document.querySelector("[data-atlas-results]")?.textContent ?? "", /Two/));
+	assert.equal(document.querySelector("[data-error-line]")?.textContent ?? "", "");
+
+	const searches = page.calls.log.filter((call) => call.method === "search").length;
+	await page.user.clear(tags);
+	await page.user.type(tags, "ai; machine learning");
+	await page.user.click(search);
+	await waitFor(() =>
+		assert.match(document.querySelector("[data-error-line]")?.textContent ?? "", /Invalid tag “machine learning”/),
+	);
+	assert.doesNotMatch(document.querySelector("[data-error-line]")?.textContent ?? "", /args\/tags/);
+	assert.equal(page.calls.log.filter((call) => call.method === "search").length, searches);
 });
 
 it("shows a refused search beside the search controls", async () => {

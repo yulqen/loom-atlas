@@ -40,6 +40,7 @@ import {
 	EMPTY_EXPLORER,
 	type ExplorerDraft,
 	filtersOfDraft,
+	invalidTagOf,
 	rectsOfCards,
 	searchOfDraft,
 } from "./view-state.ts";
@@ -67,9 +68,12 @@ export function FocusScreen({
 	const [viewName, setViewName] = useState("");
 	const [notice, setNotice] = useState<string>();
 	const request = useRef(0);
+	const searchRequest = useRef(0);
 	const blockId = route.value.blockId;
 	const depth = draft.depth;
 	const filters = useMemo(() => filtersOfDraft(draft), [draft]);
+	const invalidTag = invalidTagOf(draft.tagsText);
+	const tagError = invalidTag === undefined ? undefined : t("invalidTag", invalidTag);
 	const machineName =
 		machines.kind === "ready" ? machines.rows.find((row) => row.machine === held.data.machine)?.name : undefined;
 
@@ -98,26 +102,38 @@ export function FocusScreen({
 
 	if (read === undefined) return <NotAvailable />;
 
+	const runSearch = async (explorer: ExplorerDraft) => {
+		const seq = ++searchRequest.current;
+		if (invalidTagOf(explorer.tagsText) !== undefined) return;
+		const result = await action.overlap((ctx) => read.search(searchOfDraft(explorer), ctx));
+		if (seq === searchRequest.current && result.kind === "done") setResults(result.value);
+	};
 	const search = async () => {
+		if (tagError !== undefined) {
+			searchRequest.current++;
+			return;
+		}
 		if (blockId !== undefined) {
 			route.go({});
 			setRects({});
 		}
 		setNotice(undefined);
-		const result = await action.run((ctx) => read.search(searchOfDraft(draft), ctx));
-		if (result.kind === "done") setResults(result.value);
+		await runSearch(draft);
 	};
 	const check = async () => {
 		const result = await action.run((ctx) => read.health({}, ctx));
 		if (result.kind === "done") setHealth(result.value);
 	};
 	const open = (id: string) => {
+		searchRequest.current++;
 		setRects({});
 		setNotice(undefined);
 		route.go({ blockId: id });
 	};
 	const applyView = (view: Static<typeof SavedView>) => {
-		setDraft(draftFromView(view));
+		searchRequest.current++;
+		const nextDraft = draftFromView(view);
+		setDraft(nextDraft);
 		setRects(rectsOfCards(view.cards));
 		setSelectedViewId(view.id);
 		setDraftRevision(held.data.savedViews.revision);
@@ -126,9 +142,10 @@ export function FocusScreen({
 		setNotice(t("viewApplied"));
 		route.go(view.blockId === undefined ? {} : { blockId: view.blockId });
 		setReloadKey((key) => key + 1);
+		if (view.blockId === undefined) void runSearch(nextDraft);
 	};
 	const saveCurrent = async () => {
-		if (edit === undefined) return;
+		if (edit === undefined || tagError !== undefined) return;
 		const view: Static<typeof SavedViewInput> = {
 			...(selectedViewId === "" ? {} : { id: selectedViewId }),
 			name: viewName,
@@ -244,7 +261,7 @@ export function FocusScreen({
 					) : null}
 				</>
 			)}
-			<ErrorLine text={action.error} />
+			<ErrorLine text={tagError ?? action.error} />
 		</div>
 	);
 }

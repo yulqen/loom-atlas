@@ -46,7 +46,9 @@ export const messages = loomPlugin.messages({
 		kind: "Kind",
 		kindPlaceholder: "Exact kind",
 		tags: "Tags",
-		tagsPlaceholder: "Comma-separated; all must match",
+		tagsPlaceholder: "Commas or semicolons; all must match",
+		invalidTag: (tag: string) =>
+			`Invalid tag “${tag}”. Tags start with a letter or number and use only letters, numbers, _ or - (48 characters max). Separate tags with commas or semicolons.`,
 		relation: "Relationship",
 		relationPlaceholder: "Exact edge relation",
 		depth: "Depth",

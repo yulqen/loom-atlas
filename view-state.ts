@@ -3,7 +3,7 @@
 import type { Static } from "@earendil-works/pi-roam/v1";
 import type { Rect } from "./card-geometry.ts";
 import type { AtlasFilters, BlockQuery, SavedCard, SavedView } from "./contract.ts";
-import { normalizeFilters } from "./filters.ts";
+import { normalizeFilters, normalizeTag } from "./filters.ts";
 
 export type ExplorerDraft = {
 	readonly query: string;
@@ -72,11 +72,18 @@ export function rectsOfCards(cards: readonly Static<typeof SavedCard>[]): Record
 	return rects;
 }
 
+export function invalidTagOf(text: string): string | undefined {
+	for (const tag of parseTags(text)) {
+		if (!/^[a-z0-9][a-z0-9_-]{0,47}$/.test(normalizeTag(tag))) return tag;
+	}
+	return undefined;
+}
+
 function parseTags(text: string): string[] {
 	return [
 		...new Set(
 			text
-				.split(",")
+				.split(/[,;]/)
 				.map((tag) => tag.trim())
 				.filter((tag) => tag !== ""),
 		),

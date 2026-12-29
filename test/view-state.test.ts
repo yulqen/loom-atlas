@@ -8,17 +8,18 @@ import {
 	draftFromView,
 	EMPTY_EXPLORER,
 	filtersOfDraft,
+	invalidTagOf,
 	rectsOfCards,
 	searchOfDraft,
 } from "../view-state.ts";
 
-it("normalizes form text and turns comma-separated tags into search filters", () => {
+it("normalizes form text and turns comma/semicolon separators into search filters", () => {
 	const draft = {
 		...EMPTY_EXPLORER,
 		query: "  one  ",
 		space: " general ",
 		kind: " Thought ",
-		tagsText: " #AI, people, ai, , ",
+		tagsText: " #AI, people; ai, , #PEOPLE ",
 		relation: " Mentions ",
 		depth: 2 as const,
 		expanded: true,
@@ -38,6 +39,13 @@ it("normalizes form text and turns comma-separated tags into search filters", ()
 		limit: 20,
 	});
 	assert.deepEqual(clearFilters(draft), { ...EMPTY_EXPLORER, depth: 2, expanded: true });
+});
+
+it("accepts mixed separators and identifies invalid normalized tags", () => {
+	assert.equal(invalidTagOf("ai, people; #AI"), undefined);
+	assert.equal(invalidTagOf("ai,,;; people"), undefined);
+	assert.equal(invalidTagOf("ai; machine learning"), "machine learning");
+	assert.equal(invalidTagOf("ai, bad!"), "bad!");
 });
 
 it("restores every saved explorer field", () => {

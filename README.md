@@ -15,7 +15,7 @@ truth for blocks and edges; Atlas stores connection settings and saved-view stat
 - **Shared saved views**: a name, optional focus block, filters, depth, expansion state, and customized card geometry.
   Everyone with Read can list and apply them; Edit is required to create, update, or delete them. Updates and deletes
   check the latest revision so a stale window cannot silently overwrite newer work. Applying a view fetches fresh Loom
-  content.
+  content; search-screen views rerun their saved search automatically.
 - **Dates and direct manipulation**: cards show locale-formatted Created, Updated, and Last touched timestamps where
   applicable. Graph cards can be dragged, resized from their bottom-right handle, or moved and resized with the
   keyboard. Edges follow their rectangles, and long content wraps or scrolls instead of being clipped. Geometry is
