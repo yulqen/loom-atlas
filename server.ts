@@ -1,5 +1,6 @@
 // Loom Atlas on the server: a configured Atlas kind whose methods check the caller's Machine access before every
-// Loom request. Loom's address is fixed to loopback on the selected Machine; no caller-supplied URL is accepted.
+// Loom request. Loom's host is fixed to loopback on the selected Machine and its port comes from the server's own
+// environment (LEMON_LOOM_PORT); no caller-supplied URL is accepted.
 import {
 	type Caller,
 	type Ctx,

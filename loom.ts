@@ -1,5 +1,7 @@
 // A minimal read-only Loom client. The fetch supplied by the server leaves from the selected Pi Roam Machine, so
-// loopback here means loopback on that Machine (amp), not on the desktop running Pi's server.
+// loopback here means loopback on that Machine, not on the machine running Pi's server. The port comes from the
+// server's own environment (LEMON_LOOM_PORT, default 8788), never from a caller: development and tests point it at
+// another Loom without weakening the fixed-loopback rule.
 import { arr, bool, checkValue, int, obj, oneOf, opt, type Schema, type Static, str } from "@earendil-works/pi-roam/v1";
 import type { MachineFetch } from "@earendil-works/pi-roam/v1/environments";
 import type {
@@ -12,7 +14,10 @@ import type {
 	NeighborSummary,
 } from "./contract.ts";
 
-const LOOM_BASE = "http://127.0.0.1:8788";
+// Read per call, so a test process can point the client at its fixture Loom after binding it.
+function loomBase(): string {
+	return `http://127.0.0.1:${process.env.LEMON_LOOM_PORT ?? "8788"}`;
+}
 const REQUEST_MS = 10_000;
 
 /** Loom may add fields: the wire schemas check what Atlas reads and allow the rest. */
@@ -71,7 +76,7 @@ const WireNeighborhood = open(
 );
 
 export async function loomHealth(fetcher: MachineFetch, signal?: AbortSignal): Promise<Static<typeof HealthResult>> {
-	const response = await fetcher(new URL("/api/health", LOOM_BASE), { signal: requestSignal(signal) });
+	const response = await fetcher(new URL("/api/health", loomBase()), { signal: requestSignal(signal) });
 	const wire = await readJson(response, WireHealth);
 	return { ok: wire.ok, service: wire.service };
 }
@@ -81,7 +86,7 @@ export async function loomBlocks(
 	query: Static<typeof BlockQuery>,
 	signal?: AbortSignal,
 ): Promise<Static<typeof BlockSummary>[]> {
-	const url = new URL("/api/blocks", LOOM_BASE);
+	const url = new URL("/api/blocks", loomBase());
 	if (query.query !== undefined) url.searchParams.set("q", query.query);
 	if (query.space !== undefined) url.searchParams.set("space", query.space);
 	url.searchParams.set("limit", String(query.limit ?? 20));
@@ -96,7 +101,7 @@ export async function loomNeighborhood(
 	depth: 1 | 2,
 	signal?: AbortSignal,
 ): Promise<Static<typeof NeighborhoodResult>> {
-	const url = new URL(`/api/blocks/${encodeURIComponent(blockId)}/neighborhood`, LOOM_BASE);
+	const url = new URL(`/api/blocks/${encodeURIComponent(blockId)}/neighborhood`, loomBase());
 	url.searchParams.set("depth", String(depth));
 	const response = await fetcher(url, { signal: requestSignal(signal) });
 	const wire = await readJson(response, WireNeighborhood);
@@ -146,7 +151,7 @@ export async function probeLoomEvents(
 	let response: Response | undefined;
 	let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
 	try {
-		response = await fetcher(new URL("/api/events", LOOM_BASE), {
+		response = await fetcher(new URL("/api/events", loomBase()), {
 			headers: { Accept: "text/event-stream" },
 			signal: combined,
 		});

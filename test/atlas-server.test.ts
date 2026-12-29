@@ -56,8 +56,12 @@ beforeEach(async () => {
 	});
 	await new Promise<void>((resolve, reject) => {
 		loom.once("error", reject);
-		loom.listen(8788, "127.0.0.1", () => resolve());
+		// An ephemeral port, so the fixture never collides with a real Loom on 8788 (development on amp).
+		loom.listen(0, "127.0.0.1", () => resolve());
 	});
+	const address = loom.address();
+	assert(address !== null && typeof address === "object");
+	process.env.LEMON_LOOM_PORT = String(address.port);
 	const environments = await pluginFacet(builtInPlugin("environments"), "server", context);
 	const fixture = await pluginFacet(fileURLToPath(new URL("./machine-fixture", import.meta.url)), "server", context);
 	k = await kindServer({ name: loomPlugin.name, root: ROOT, server: atlasServer }, AtlasKind, context, [

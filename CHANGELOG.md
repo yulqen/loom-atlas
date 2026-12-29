@@ -1,3 +1,10 @@
+## [Unreleased]
+
+### Changed
+
+- The Loom port is configurable through `LEMON_LOOM_PORT` in the server's environment (default 8788); the host stays
+  loopback on the selected Machine. Test fixtures bind an ephemeral port, so the suite runs beside a real Loom.
+
 ## [0.1.0]
 
 ### Added

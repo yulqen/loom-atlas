@@ -35,6 +35,10 @@ npm run test:page
 `npm run test:page` needs Chrome or Chromium (`CHROMIUM_BIN` names one it does not find itself). The browser tests
 cover desktop and phone recentering and inline failures.
 
+The Loom port defaults to 8788; `LEMON_LOOM_PORT` in the server's environment points the plugin at another Loom (the
+host stays loopback on the selected Machine — no caller-supplied URL is accepted). The test fixtures bind an
+ephemeral port and set it themselves, so the suite runs beside a real Loom.
+
 ## Known limitation
 
 Loom's block search caps results at 200 and has no offset. Focus and filtered views work now; a robust whole-graph

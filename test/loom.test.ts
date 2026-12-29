@@ -3,6 +3,26 @@ import { it } from "node:test";
 import type { MachineFetch } from "@earendil-works/pi-roam/v1/environments";
 import { loomBlocks, loomHealth, loomNeighborhood, probeLoomEvents } from "../loom.ts";
 
+// The base the client builds its URLs on, whatever port the environment names.
+const base = `http://127.0.0.1:${process.env.LEMON_LOOM_PORT ?? "8788"}`;
+
+it("reads the port from LEMON_LOOM_PORT when the environment sets one", async () => {
+	const previous = process.env.LEMON_LOOM_PORT;
+	process.env.LEMON_LOOM_PORT = "8799";
+	try {
+		let asked = "";
+		const fetcher: MachineFetch = async (input) => {
+			asked = String(input);
+			return Response.json({ ok: true, service: "loom" });
+		};
+		assert.deepEqual(await loomHealth(fetcher), { ok: true, service: "loom" });
+		assert.equal(asked, "http://127.0.0.1:8799/api/health");
+	} finally {
+		if (previous === undefined) delete process.env.LEMON_LOOM_PORT;
+		else process.env.LEMON_LOOM_PORT = previous;
+	}
+});
+
 it("reads health through the supplied Machine fetch and omits the database path", async () => {
 	let asked = "";
 	const fetcher: MachineFetch = async (input) => {
@@ -10,7 +30,7 @@ it("reads health through the supplied Machine fetch and omits the database path"
 		return Response.json({ ok: true, service: "loom", dbPath: "/private/loom.sqlite" });
 	};
 	assert.deepEqual(await loomHealth(fetcher), { ok: true, service: "loom" });
-	assert.equal(asked, "http://127.0.0.1:8788/api/health");
+	assert.equal(asked, `${base}/api/health`);
 });
 
 it("reads block summaries through the supplied Machine fetch", async () => {
@@ -44,7 +64,7 @@ it("reads block summaries through the supplied Machine fetch", async () => {
 			lastTouchedAt: 3_000,
 		},
 	]);
-	assert.equal(asked, "http://127.0.0.1:8788/api/blocks?q=one&space=general&limit=1");
+	assert.equal(asked, `${base}/api/blocks?q=one&space=general&limit=1`);
 });
 
 it("reads a neighborhood with its blocks and typed edges", async () => {
@@ -80,7 +100,7 @@ it("reads a neighborhood with its blocks and typed edges", async () => {
 		});
 	};
 	const result = await loomNeighborhood(fetcher, "blk one", 2);
-	assert.equal(asked, "http://127.0.0.1:8788/api/blocks/blk%20one/neighborhood?depth=2");
+	assert.equal(asked, `${base}/api/blocks/blk%20one/neighborhood?depth=2`);
 	assert.deepEqual(result, {
 		block: { id: "blk_one", kind: "thought", space: "general", title: "One", body: "Body", tags: ["a"] },
 		incoming: [

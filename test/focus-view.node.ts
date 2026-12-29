@@ -50,8 +50,12 @@ export async function startLoom(): Promise<void> {
 	});
 	await new Promise<void>((resolve, reject) => {
 		loom!.once("error", reject);
-		loom!.listen(8788, "127.0.0.1", () => resolve());
+		// An ephemeral port, so the fixture never collides with a real Loom on 8788 (development on amp).
+		loom!.listen(0, "127.0.0.1", () => resolve());
 	});
+	const address = loom!.address();
+	if (address === null || typeof address === "string") throw new Error("fixture Loom has no port");
+	process.env.LEMON_LOOM_PORT = String(address.port);
 }
 
 export async function stopLoom(): Promise<void> {
