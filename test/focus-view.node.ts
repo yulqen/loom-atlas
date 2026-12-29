@@ -4,9 +4,55 @@ import { createServer, type Server } from "node:http";
 let loom: Server | undefined;
 
 export async function startLoom(): Promise<void> {
-	loom = createServer((request, response) => {
+	let created: (ReturnType<typeof block> & { archived: boolean }) | undefined;
+	let links: { toId: string; rel: string }[] = [];
+	loom = createServer(async (request, response) => {
 		const url = new URL(request.url ?? "/", "http://127.0.0.1:8788");
 		response.setHeader("content-type", "application/json");
+		if (request.method === "POST" && url.pathname === "/api/blocks") {
+			let body = "";
+			for await (const chunk of request) body += chunk;
+			const input = JSON.parse(body);
+			created = {
+				...block("blk_new", input.kind, input.title),
+				body: input.body,
+				tags: input.tags,
+				archived: false,
+			};
+			links = input.links;
+			response.end(JSON.stringify(created));
+			return;
+		}
+		if (created && url.pathname === "/api/blocks/blk_new") {
+			if (request.method === "PATCH") {
+				let body = "";
+				for await (const chunk of request) body += chunk;
+				const patch = JSON.parse(body);
+				created = {
+					...created,
+					...patch,
+					updatedAt: created.updatedAt + 1,
+					tags: [...created.tags, ...(patch.addTags ?? [])].filter((tag) => !patch.removeTags?.includes(tag)),
+				};
+			}
+			response.end(JSON.stringify(created));
+			return;
+		}
+		if (created && url.pathname === "/api/blocks/blk_new/neighborhood") {
+			response.end(
+				JSON.stringify({
+					block: created,
+					incoming: [],
+					outgoing: links.map((link) => neighbor(link.toId, "thought", link.toId, "out", link.rel)),
+					openQuestions: [],
+				}),
+			);
+			return;
+		}
+		if (url.pathname === "/api/stats") {
+			response.end(JSON.stringify({ edgesByRel: { related_to: 4, builds_on: 9, mentions: 22 } }));
+			return;
+		}
 		if (url.pathname === "/api/health") {
 			response.end(JSON.stringify({ ok: true, service: "loom", dbPath: "/test/loom.sqlite" }));
 			return;
@@ -21,6 +67,7 @@ export async function startLoom(): Promise<void> {
 				.filter((tag) => tag !== "");
 			const limit = Math.min(200, Math.max(1, Number(url.searchParams.get("limit")) || 20));
 			const blocks = [
+				...(created && !created.archived ? [created] : []),
 				block("blk_one", "thought", "One"),
 				block("blk_two", "entity", "Two"),
 				block("blk_three", "question", "Open question"),

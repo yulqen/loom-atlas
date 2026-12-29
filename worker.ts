@@ -169,7 +169,7 @@ function saveView() {
 		name: "save-view",
 		description:
 			`Creates or updates a shared saved view (${ATLAS_FROM}); needs Edit on the Atlas. ` +
-			"The view stores its name, optional focus block, filters, depth, expansion and card geometry; Loom stays read-only. " +
+			"The view stores its name, optional focus block, filters, depth, expansion and card geometry; saving a view does not change Loom. " +
 			"expectedRevision is required when updating; creates may omit it.",
 		parameters: obj({
 			atlas: AtlasId,

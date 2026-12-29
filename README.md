@@ -1,8 +1,27 @@
 # Loom Atlas
 
-Read-only visualisation of Loom block graphs through Pi Roam Machines. Atlas runs in your existing Pi: its server code
+Explore and edit Loom block graphs through Pi Roam Machines. Atlas runs in your existing Pi: its server code
 uses a selected Machine's connection to reach Loom at `127.0.0.1:8788` on that Machine. Loom remains the source of
 truth for blocks and edges; Atlas stores connection settings and saved-view state, not block bodies or graph snapshots.
+
+## Editing the graph
+
+With **Edit** on the Atlas and **Use** on its Machine, choose **Edit** on any card to change its kind, tags,
+title, or content. Click a canvas card’s title or body to edit directly in place. Save with Ctrl/⌘ + Enter or
+cancel with Escape. Use **Focus** to recenter on a neighbor, or drag by the kind label to move a card.
+Atlas checks the latest Loom timestamp before patching
+and sends tag additions and removals. Loom does not offer atomic conditional updates.
+
+**New block** starts in the focused block’s space with a removable outgoing `related_to` link back to it.
+Each link has a dropdown listing the relationships in Loom across all spaces (including archived blocks),
+refreshed when the editor opens. Choose **New relationship…** to type a custom name. Search for additional targets
+to add more links. From search, **New block** starts without a link.
+Clicking empty canvas does the same as **New block**, including while the canvas is maximised.
+Loom creates the block and all links together. Atlas opens the new block; active filters still apply to its connections.
+
+**Delete** on a card asks for confirmation, then archives the block in Loom for everyone. It disappears from ordinary
+search and neighborhoods. **Undo delete** restores the most recently archived block and its links while this
+Atlas stays open. Archiving clears pins, which Undo does not restore. No permanent block deletion API is available.
 
 ## Current slice
 

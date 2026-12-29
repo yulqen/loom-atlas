@@ -22,7 +22,15 @@ export function FilterControls({
 }) {
 	const { t } = useMessages(messages);
 	return (
-		<section className={styles.filters} aria-label={t("filters")} data-atlas-filters>
+		<form
+			className={styles.filters}
+			aria-label={t("filters")}
+			data-atlas-filters
+			onSubmit={(event) => {
+				event.preventDefault();
+				onSearch();
+			}}
+		>
 			<div className={styles.searchRow}>
 				<Input
 					className={styles.searchField}
@@ -30,14 +38,12 @@ export function FilterControls({
 					placeholder={t("searchPlaceholder")}
 					value={draft.query}
 					onChange={(event) => onChange({ ...draft, query: event.currentTarget.value })}
-					onKeyDown={(event) => {
-						if (event.key === "Enter") onSearch();
-					}}
+					enterKeyHint="search"
 				/>
-				<Button pending={pending} onClick={onSearch}>
+				<Button type="submit" pending={pending}>
 					{t("searchButton")}
 				</Button>
-				<Button hierarchy="tertiary" disabled={pending} onClick={() => onChange(clearFilters(draft))}>
+				<Button type="button" hierarchy="tertiary" disabled={pending} onClick={() => onChange(clearFilters(draft))}>
 					{t("clearFilters")}
 				</Button>
 			</div>
@@ -68,7 +74,7 @@ export function FilterControls({
 				</label>
 			</div>
 			<p className={styles.filterHelp}>{t("filterHelp")}</p>
-		</section>
+		</form>
 	);
 }
 
@@ -89,6 +95,7 @@ function FilterField({
 			<span>{label}</span>
 			<Input
 				id={id}
+				enterKeyHint="search"
 				aria-label={label}
 				value={value}
 				placeholder={placeholder}

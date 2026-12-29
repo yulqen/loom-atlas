@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import type { MachineFetch } from "@earendil-works/pi-roam/v1/environments";
-import { loomBlocks, loomHealth, loomNeighborhood, probeLoomEvents } from "../loom.ts";
+import type { MachineFetch, MachineId } from "@earendil-works/pi-roam/v1/environments";
+import { loomBlocks, loomHealth, loomNeighborhood, loomRelations, probeLoomEvents, writeBlock } from "../loom.ts";
 
 // The base the client builds its URLs on, whatever port the environment names.
 const base = `http://127.0.0.1:${process.env.LEMON_LOOM_PORT ?? "8788"}`;
@@ -224,4 +224,43 @@ it("reads the first SSE chunk when one arrives", async () => {
 		outcome: "data",
 		bytes: bytes.byteLength,
 	});
+});
+
+it("checks freshness before patching and sends only the tag delta alongside edited fields", async () => {
+	const before = {
+		id: "blk_one",
+		space: "general",
+		kind: "thought",
+		title: "One",
+		body: "",
+		tags: ["ai", "old"],
+		updatedAt: 10,
+	};
+	const input = {
+		machine: "test" as MachineId,
+		blockId: before.id,
+		expectedUpdatedAt: 10,
+		kind: "task" as const,
+		title: "Revised",
+		body: "Notes",
+		tags: ["AI", "#New", "new"],
+	};
+	const writes: unknown[] = [];
+	const fetcher: MachineFetch = async (url, init) => {
+		assert.equal(String(url), `${base}/api/blocks/blk_one`);
+		if (init?.method === "PATCH") writes.push(JSON.parse(String(init.body)));
+		return Response.json(before);
+	};
+	await assert.rejects(writeBlock(fetcher, { ...input, expectedUpdatedAt: 9 }), /changed in Loom/);
+	assert.equal(writes.length, 0);
+	await writeBlock(fetcher, input);
+	assert.deepEqual(writes, [{ kind: "task", title: "Revised", body: "Notes", addTags: ["new"], removeTags: ["old"] }]);
+});
+
+it("uses unfiltered Loom stats for all relationship names, not just the focused neighborhood", async () => {
+	const fetcher: MachineFetch = async (url) => {
+		assert.equal(String(url), `${base}/api/stats?includeArchived=true`);
+		return Response.json({ blocks: 12, edgesByRel: { mentions: 12, about: 2, custom_link: 1 } });
+	};
+	assert.deepEqual(await loomRelations(fetcher), ["about", "custom_link", "mentions"]);
 });

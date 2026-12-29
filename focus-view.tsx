@@ -15,6 +15,8 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { type Block, BlockEditor, type EditorMode } from "./block-editor.tsx";
+import { CardActions, CardContent, CardEditing } from "./card-controls.tsx";
 import { curveBetween, MAX_CARD_W, MIN_CARD_W, moveRect, type Rect, resizeRect } from "./card-geometry.ts";
 import type {
 	AtlasFilters,
@@ -35,6 +37,7 @@ import styles from "./focus-view.module.css";
 import { messages } from "./messages.ts";
 import { BlockTimestamps } from "./timestamps.tsx";
 import {
+	blockTitle,
 	cardsOfRects,
 	draftFromView,
 	EMPTY_EXPLORER,
@@ -47,11 +50,11 @@ import {
 
 export const FOCUS_READ = ["machine", "savedViews"] as const;
 
-export function FocusScreen({
-	held,
-	workspace,
-	route,
-}: ThingViewProps<typeof AtlasKind, typeof FOCUS_READ, FocusMode>) {
+type ScreenProps = ThingViewProps<typeof AtlasKind, typeof FOCUS_READ, FocusMode>;
+export function FocusScreen(props: ScreenProps) {
+	return <Explorer key={props.held.data.machine} {...props} />;
+}
+function Explorer({ held, workspace, route }: ScreenProps) {
 	const read = held.can.read;
 	const edit = held.can.edit;
 	const action = useAction(held);
@@ -67,9 +70,29 @@ export function FocusScreen({
 	const [draftRevision, setDraftRevision] = useState(() => held.data.savedViews.revision);
 	const [viewName, setViewName] = useState("");
 	const [notice, setNotice] = useState<string>();
+	const blockId = route.value.blockId;
+	const [maximised, setMaximised] = useState(false);
+	const view = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		if (blockId === undefined) setMaximised(false);
+	}, [blockId]);
+	const toggleCanvas = () => {
+		setMaximised((value) => !value);
+		requestAnimationFrame(() => view.current?.scrollIntoView({ block: "start" }));
+	};
+	const [editor, setEditor] = useState<{ mode: EditorMode; block: Block | undefined }>();
+
+	const [archived, setArchived] = useState<Static<typeof BlockSummary>>();
+	const [feedback, setFeedback] = useState<string>();
 	const request = useRef(0);
 	const searchRequest = useRef(0);
-	const blockId = route.value.blockId;
+
+	const focus = neighborhood?.block.id === blockId ? neighborhood?.block : undefined;
+	useEffect(() => {
+		if (!feedback) return;
+		const timer = setTimeout(() => setFeedback(undefined), 3500);
+		return () => clearTimeout(timer);
+	}, [feedback]);
 	const depth = draft.depth;
 	const filters = useMemo(() => filtersOfDraft(draft), [draft]);
 	const invalidTag = invalidTagOf(draft.tagsText);
@@ -130,6 +153,57 @@ export function FocusScreen({
 		setNotice(undefined);
 		route.go({ blockId: id });
 	};
+	const inlineSaved = (next: Block) => {
+		const replace = (block: Block) => (block.id === next.id ? next : block);
+		const neighbor = (item: Static<typeof NeighborSummary>) => ({ ...item, block: replace(item.block) });
+		setNeighborhood(
+			(current) =>
+				current && {
+					...current,
+					block: replace(current.block),
+					incoming: current.incoming.map(neighbor),
+					outgoing: current.outgoing.map(neighbor),
+					secondHop: current.secondHop.map(replace),
+					openQuestions: current.openQuestions.map(replace),
+				},
+		);
+		setFeedback(t("blockSaved"));
+		void runSearch(draft);
+	};
+	const finishWrite = (block: Block) => {
+		setEditor(undefined);
+		setResults(null);
+		if (editor?.mode === "delete") {
+			setFeedback(undefined);
+			setArchived(block);
+			if (block.id === blockId) {
+				setRects({});
+				route.go({});
+			} else if (blockId) setReloadKey((key) => key + 1);
+		} else if (editor?.mode === "edit") {
+			if (blockId) setReloadKey((key) => key + 1);
+			setFeedback(t("blockSaved"));
+		} else {
+			open(block.id);
+			setFeedback(t("blockCreated"));
+		}
+		void runSearch(draft);
+	};
+	const undo = async () => {
+		const machine = held.data.machine;
+		if (!edit || !machine || archived?.updatedAt === undefined) return;
+		const expectedUpdatedAt = archived.updatedAt;
+		const result = await action.run((ctx) =>
+			edit.archiveBlock({ machine, blockId: archived.id, archived: false, expectedUpdatedAt }, ctx),
+		);
+		if (result.kind === "done") {
+			setArchived(undefined);
+			if (blockId) setReloadKey((key) => key + 1);
+			else open(result.value.id);
+			setFeedback(t("restoredBlock"));
+			void runSearch(draft);
+		}
+	};
 	const applyView = (view: Static<typeof SavedView>) => {
 		searchRequest.current++;
 		const nextDraft = draftFromView(view);
@@ -180,7 +254,12 @@ export function FocusScreen({
 	};
 
 	return (
-		<div className={styles.view} data-atlas-focus>
+		<div
+			ref={view}
+			className={styles.view}
+			data-atlas-focus
+			data-maximised={maximised && blockId !== undefined ? "" : undefined}
+		>
 			<header className={styles.header}>
 				<div>
 					<h1 className={styles.title}>{t("atlasTitle")}</h1>
@@ -211,56 +290,98 @@ export function FocusScreen({
 			/>
 			<FilterControls draft={draft} pending={action.pending} onChange={setDraft} onSearch={() => void search()} />
 
-			{blockId === undefined ? (
-				<section className={styles.searchSection} aria-label={t("search")}>
-					<p className={styles.intro}>{t("findBlock")}</p>
-					{results !== null && results.length === 0 ? <Text>{t("noResults")}</Text> : null}
-					{results !== null && results.length > 0 ? (
-						<ul className={styles.results} data-atlas-results>
-							{results.map((block) => (
-								<li key={block.id}>
-									<button type="button" className={styles.resultButton} onClick={() => open(block.id)}>
-										<span className={styles.resultTitle}>{blockTitle(block, t("untitled"))}</span>
-										<span className={styles.meta}>
-											{block.kind} · {block.space}
-										</span>
-										<span className={styles.resultBody}>{block.body}</span>
-										<BlockTimestamps block={block} />
-									</button>
-								</li>
-							))}
-						</ul>
-					) : null}
-				</section>
-			) : (
-				<>
-					<div>
+			{edit && (!maximised || feedback || archived) ? (
+				<div className={styles.blockActions}>
+					{!maximised ? (
 						<Button
-							hierarchy="tertiary"
-							onClick={() => {
-								setRects({});
-								route.go({});
-							}}
+							onClick={() => setEditor({ mode: "create", block: focus })}
+							disabled={blockId !== undefined && !focus && action.pending}
 						>
-							{t("backToSearch")}
+							{t("newBlock")}
 						</Button>
-					</div>
-					{neighborhood === null && action.pending ? <Text>{t("loadingNeighborhood")}</Text> : null}
-					{neighborhood !== null ? (
-						<Neighborhood
-							key={`${blockId}:${reloadKey}`}
-							neighborhood={neighborhood}
-							filters={filters}
-							depth={depth}
-							expanded={draft.expanded}
-							onExpanded={(expanded) => setDraft((current) => ({ ...current, expanded }))}
-							initialRects={rects}
-							onRectCommit={updateRect}
-							onOpen={open}
-						/>
 					) : null}
-				</>
-			)}
+					{feedback ? <output>{feedback}</output> : null}
+					{archived ? (
+						<div className={styles.blockActions}>
+							<output>{t("archivedBlock", blockTitle(archived, t("untitled")).slice(0, 64))}</output>
+							<Button hierarchy="tertiary" disabled={action.pending} onClick={() => void undo()}>
+								{t("undoDelete")}
+							</Button>
+						</div>
+					) : null}
+				</div>
+			) : null}
+			{edit && editor ? (
+				<BlockEditor
+					held={held}
+					mode={editor.mode}
+					focus={editor.block}
+					defaultSpace={draft.space}
+					onClose={() => setEditor(undefined)}
+					onDone={finishWrite}
+				/>
+			) : null}
+			<CardEditing.Provider
+				value={edit ? { held, show: (mode, block) => setEditor({ mode, block }), saved: inlineSaved } : undefined}
+			>
+				{blockId === undefined ? (
+					<section className={styles.searchSection} aria-label={t("search")}>
+						<p className={styles.intro}>{t("findBlock")}</p>
+						{results !== null && results.length === 0 ? <Text>{t("noResults")}</Text> : null}
+						{results !== null && results.length > 0 ? (
+							<ul className={styles.results} data-atlas-results>
+								{results.map((block) => (
+									<li key={block.id}>
+										<button type="button" className={styles.resultButton} onClick={() => open(block.id)}>
+											<span className={styles.resultTitle}>{blockTitle(block, t("untitled"))}</span>
+											<span className={styles.meta}>
+												{block.kind} · {block.space} {block.tags.map((tag) => `#${tag}`).join(" ")}
+											</span>
+											<span className={styles.resultBody}>{block.body}</span>
+											<BlockTimestamps block={block} />
+										</button>
+										<CardActions block={block} />
+									</li>
+								))}
+							</ul>
+						) : null}
+					</section>
+				) : (
+					<>
+						<div className={styles.canvasBar}>
+							{!maximised ? (
+								<Button
+									hierarchy="tertiary"
+									onClick={() => {
+										setRects({});
+										route.go({});
+									}}
+								>
+									{t("backToSearch")}
+								</Button>
+							) : null}
+							<Button hierarchy="tertiary" onClick={toggleCanvas}>
+								{maximised ? t("restoreCanvas") : t("maximiseCanvas")}
+							</Button>
+						</div>
+						{neighborhood === null && action.pending ? <Text>{t("loadingNeighborhood")}</Text> : null}
+						{neighborhood !== null ? (
+							<Neighborhood
+								key={`${blockId}:${reloadKey}`}
+								neighborhood={neighborhood}
+								filters={filters}
+								depth={depth}
+								expanded={draft.expanded}
+								onExpanded={(expanded) => setDraft((current) => ({ ...current, expanded }))}
+								initialRects={rects}
+								onRectCommit={updateRect}
+								onOpen={open}
+								onCreate={edit ? () => setEditor({ mode: "create", block: focus }) : undefined}
+							/>
+						) : null}
+					</>
+				)}
+			</CardEditing.Provider>
 			<ErrorLine text={tagError ?? action.error} />
 		</div>
 	);
@@ -275,6 +396,7 @@ function Neighborhood({
 	initialRects,
 	onRectCommit,
 	onOpen,
+	onCreate,
 }: {
 	readonly neighborhood: Static<typeof NeighborhoodResult>;
 	readonly filters: Static<typeof AtlasFilters>;
@@ -284,8 +406,12 @@ function Neighborhood({
 	readonly initialRects: Readonly<Record<string, Rect>>;
 	readonly onRectCommit: (id: string, rect: LayoutNode) => void;
 	readonly onOpen: (id: string) => void;
+	/** Present for editors: a click on empty canvas starts a new block. */
+	readonly onCreate: (() => void) | undefined;
 }) {
 	const { t } = useMessages(messages);
+	// A drag that starts on a card and ends on empty canvas also clicks the SVG, so the press must start there too.
+	const pressedCanvas = useRef(false);
 	// Pointer frames stay inside the graph. The screen receives only committed geometry for the next saved view.
 	const [rects, setRects] = useState<Readonly<Record<string, Rect>>>(initialRects);
 	const updateRect = (id: string, rect: LayoutNode) => {
@@ -327,16 +453,28 @@ function Neighborhood({
 			<div className={styles.focusHeading}>
 				<h2>{blockTitle(neighborhood.block, t("untitled"))}</h2>
 				<p className={styles.meta}>
-					{neighborhood.block.kind} · {neighborhood.block.space}
+					{neighborhood.block.kind} · {neighborhood.block.space}{" "}
+					{neighborhood.block.tags.map((tag) => `#${tag}`).join(" ")}
 				</p>
 			</div>
+			{/* biome-ignore lint/a11y/useKeyWithClickEvents: a pointer shortcut; keyboard users have the New block button */}
 			<svg
 				data-atlas-graph
 				className={styles.graph}
 				viewBox={`0 0 ${layout.width} ${layout.height}`}
-				role="img"
 				aria-label={`${t("graphLabel")}: ${blockTitle(neighborhood.block, t("untitled"))}`}
+				data-creatable={onCreate ? "" : undefined}
+				onPointerDown={(event) => {
+					pressedCanvas.current = event.button === 0 && event.target === event.currentTarget;
+				}}
+				onClick={(event) => {
+					if (pressedCanvas.current && event.target === event.currentTarget) onCreate?.();
+					pressedCanvas.current = false;
+				}}
 			>
+				<title>
+					{t("graphLabel")}: {blockTitle(neighborhood.block, t("untitled"))}
+				</title>
 				<defs>
 					<marker id={arrow} markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
 						<path d="M 0 0 L 8 4 L 0 8 z" className={styles.arrow} />
@@ -378,10 +516,7 @@ function Neighborhood({
 			</svg>
 
 			<article className={`${styles.node} ${styles.mobileFocus}`} data-atlas-mobile-center>
-				<span className={styles.nodeKind}>{neighborhood.block.kind}</span>
-				<span className={styles.nodeTitle}>{blockTitle(neighborhood.block, t("untitled"))}</span>
-				<span className={styles.nodeBody}>{neighborhood.block.body}</span>
-				<BlockTimestamps block={neighborhood.block} full />
+				<CardContent block={neighborhood.block} center />
 			</article>
 
 			{hidden > 0 || expanded ? (
@@ -406,6 +541,7 @@ function Neighborhood({
 									<span className={styles.resultBody}>{block.body}</span>
 									<BlockTimestamps block={block} />
 								</button>
+								<CardActions block={block} />
 							</li>
 						))}
 					</ul>
@@ -436,6 +572,7 @@ function Neighborhood({
 										<span className={styles.resultBody}>{block.body}</span>
 										<BlockTimestamps block={block} />
 									</button>
+									<CardActions block={block} />
 								</li>
 							);
 						})}
@@ -448,6 +585,7 @@ function Neighborhood({
 
 type Drag = {
 	readonly pointerId: number;
+	readonly scale: number;
 	readonly kind: "move" | "resize";
 	readonly x: number;
 	readonly y: number;
@@ -477,14 +615,16 @@ function BlockNode({
 			event.stopPropagation();
 		}
 		event.currentTarget.setPointerCapture(event.pointerId);
-		drag.current = { pointerId: event.pointerId, kind, x: event.clientX, y: event.clientY, rect: node };
+		// Pointer deltas are screen pixels; saved geometry uses SVG viewBox units at both sizes.
+		const scale = event.currentTarget.closest("svg")?.getScreenCTM()?.a || 1;
+		drag.current = { scale, pointerId: event.pointerId, kind, x: event.clientX, y: event.clientY, rect: node };
 		suppressClick.current = kind === "resize";
 	};
 	const move = (event: ReactPointerEvent<HTMLElement>) => {
 		const current = drag.current;
 		if (current === undefined || current.pointerId !== event.pointerId) return;
-		const dx = event.clientX - current.x;
-		const dy = event.clientY - current.y;
+		const dx = (event.clientX - current.x) / current.scale;
+		const dy = (event.clientY - current.y) / current.scale;
 		if (Math.abs(dx) + Math.abs(dy) > 3) {
 			suppressClick.current = true;
 			event.preventDefault();
@@ -525,52 +665,35 @@ function BlockNode({
 		onRect(node.block.id, next);
 		onRectCommit(node.block.id, next);
 	};
-	const body = (
-		<>
-			<span className={styles.nodeKind}>{node.block.kind}</span>
-			<span className={styles.nodeTitle}>{blockTitle(node.block, t("untitled"))}</span>
-			<span className={styles.nodeBody}>{node.block.body}</span>
-			<BlockTimestamps block={node.block} full={center} />
-		</>
-	);
-	const interaction = {
-		onPointerMove: move,
-		onPointerUp: end,
-		onPointerCancel: end,
-		onKeyDown: keyboardMove,
-		title: t("cardInstructions"),
-	};
 	return (
 		<foreignObject x={node.x} y={node.y} width={node.w} height={node.h} className={styles.nodeObject}>
 			<div className={styles.nodeFrame}>
-				{center ? (
-					<article
-						className={`${styles.node} ${styles.centerNode}`}
-						data-atlas-center={node.block.id}
-						onPointerDown={(event) => start(event, "move")}
-						{...interaction}
-					>
-						{body}
-					</article>
-				) : (
-					<button
-						type="button"
-						className={styles.node}
-						data-atlas-block={node.block.id}
-						data-kind={node.block.kind}
-						onPointerDown={(event) => start(event, "move")}
-						onClick={(event) => {
-							if (suppressClick.current) {
-								event.preventDefault();
-								return;
-							}
+				<article
+					className={`${styles.node} ${center ? styles.centerNode : ""}`}
+					data-atlas-center={center ? node.block.id : undefined}
+					data-atlas-block={center ? undefined : node.block.id}
+					data-kind={node.block.kind}
+					onPointerDown={(event) => {
+						if (!(event.target as Element).closest("button,form")) start(event, "move");
+					}}
+					onPointerMove={move}
+					onPointerUp={end}
+					onPointerCancel={end}
+					onKeyDown={(event) => {
+						if (!(event.target as Element).closest("form")) keyboardMove(event);
+					}}
+					onClick={(event) => {
+						if (!center && !suppressClick.current && !(event.target as Element).closest("button,form"))
 							onOpen(node.block.id);
-						}}
-						{...interaction}
-					>
-						{body}
-					</button>
-				)}
+					}}
+					title={t("cardInstructions")}
+				>
+					<CardContent
+						block={node.block}
+						center={center}
+						{...(center ? {} : { onOpen: () => onOpen(node.block.id) })}
+					/>
+				</article>
 				<hr
 					aria-label={t("resizeCard")}
 					title={t("resizeInstructions")}
@@ -643,16 +766,10 @@ function NeighborList({
 							<span className={styles.resultBody}>{neighbor.block.body}</span>
 							<BlockTimestamps block={neighbor.block} />
 						</button>
+						<CardActions block={neighbor.block} />
 					</li>
 				))}
 			</ul>
 		</section>
 	);
-}
-
-function blockTitle(block: Static<typeof BlockSummary>, untitled: string): string {
-	const title = block.title.trim();
-	if (title !== "") return title;
-	const firstLine = block.body.trim().split("\n", 1)[0]?.trim();
-	return firstLine === "" || firstLine === undefined ? untitled : firstLine;
 }

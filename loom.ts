@@ -1,18 +1,34 @@
-// A minimal read-only Loom client. The fetch supplied by the server leaves from the selected Pi Roam Machine, so
+// A minimal Loom client. The fetch supplied by the server leaves from the selected Pi Roam Machine, so
 // loopback here means loopback on that Machine, not on the machine running Pi's server. The port comes from the
 // server's own environment (LEMON_LOOM_PORT, default 8788), never from a caller: development and tests point it at
 // another Loom without weakening the fixed-loopback rule.
-import { arr, bool, checkValue, int, obj, oneOf, opt, type Schema, type Static, str } from "@earendil-works/pi-roam/v1";
+import {
+	arr,
+	bool,
+	checkValue,
+	int,
+	invalid,
+	obj,
+	oneOf,
+	opt,
+	type Schema,
+	type Static,
+	str,
+} from "@earendil-works/pi-roam/v1";
 import type { MachineFetch } from "@earendil-works/pi-roam/v1/environments";
 import type {
+	ArchiveBlock,
 	BlockQuery,
 	BlockSummary,
+	CreateBlock,
 	EdgeSummary,
 	EventsResult,
 	HealthResult,
 	NeighborhoodResult,
 	NeighborSummary,
+	UpdateBlock,
 } from "./contract.ts";
+import { normalizeFilters } from "./filters.ts";
 
 // Read per call, so a test process can point the client at its fixture Loom after binding it.
 function loomBase(): string {
@@ -35,6 +51,7 @@ const WireHealth = open(
 const WireBlock = open(
 	obj({
 		id: str(),
+		archived: opt(bool()),
 		kind: str(),
 		space: str(),
 		title: str(),
@@ -81,6 +98,17 @@ export async function loomHealth(fetcher: MachineFetch, signal?: AbortSignal): P
 	return { ok: wire.ok, service: wire.service };
 }
 
+/** Loom groups all edges in stats, independent of the search limit and current filters. */
+export async function loomRelations(fetcher: MachineFetch, signal?: AbortSignal): Promise<string[]> {
+	const response = await fetcher(new URL("/api/stats?includeArchived=true", loomBase()), {
+		signal: requestSignal(signal),
+	});
+	const stats = await readJson(response, open(obj({ edgesByRel: open(obj({})) })));
+	return Object.keys(stats.edgesByRel)
+		.filter((rel) => /^[a-z][a-z0-9_]{0,39}$/.test(rel))
+		.sort();
+}
+
 export async function loomBlocks(
 	fetcher: MachineFetch,
 	query: Static<typeof BlockQuery>,
@@ -109,6 +137,10 @@ export async function loomNeighborhood(
 	url.searchParams.set("depth", String(depth));
 	const response = await fetcher(url, { signal: requestSignal(signal) });
 	const wire = await readJson(response, WireNeighborhood);
+	if (wire.block.archived)
+		throw invalid("args", "This block is archived.", {
+			message: "This block is archived. Return to search to open another block.",
+		});
 	return {
 		block: blockOf(wire.block),
 		incoming: wire.incoming.map(neighborOf),
@@ -225,4 +257,51 @@ async function readJson<T>(response: Response, schema: Schema<T>): Promise<T> {
 	if (problem !== undefined) throw new Error(`Loom returned an unexpected response: ${problem}`);
 	// checkValue validated the wire input against this schema.
 	return value as T;
+}
+
+export async function writeBlock(
+	fetcher: MachineFetch,
+	input: Static<typeof CreateBlock | typeof UpdateBlock | typeof ArchiveBlock>,
+	signal?: AbortSignal,
+): Promise<Static<typeof BlockSummary>> {
+	const creating = !("blockId" in input);
+	const url = new URL(creating ? "/api/blocks" : `/api/blocks/${encodeURIComponent(input.blockId)}`, loomBase());
+	let payload: object;
+	if ("title" in input && !input.title.trim() && !input.body.trim())
+		throw invalid("args", "A block needs a title or content.");
+	if (creating) {
+		const { title, body, kind, space, links } = input;
+		// Loom writes links in the same transaction as the new block.
+		payload = { title, body, kind, space, links, tags: normalizeFilters(input).tags };
+	} else {
+		// Loom has no conditional PATCH. Check freshness immediately before sending the tag delta.
+		const before = await readJson(await fetcher(url, { signal: requestSignal(signal) }), WireBlock);
+		if (
+			before.id !== input.blockId ||
+			before.updatedAt !== input.expectedUpdatedAt ||
+			!!before.archived !== ("archived" in input && !input.archived)
+		) {
+			const message = "This block changed in Loom. Reopen it before making changes.";
+			throw invalid("args", message, { message });
+		}
+		if ("archived" in input) payload = { archived: input.archived };
+		else {
+			const { title, body, kind } = input;
+			const tags = normalizeFilters(input).tags;
+			payload = {
+				title,
+				body,
+				kind,
+				addTags: tags.filter((tag) => !before.tags.includes(tag)),
+				removeTags: before.tags.filter((tag) => !tags.includes(tag)),
+			};
+		}
+	}
+	const response = await fetcher(url, {
+		method: creating ? "POST" : "PATCH",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify(payload),
+		signal: requestSignal(signal),
+	});
+	return blockOf(await readJson(response, WireBlock));
 }

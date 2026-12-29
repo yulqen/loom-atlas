@@ -2,6 +2,10 @@
 
 ### Added
 
+- Click empty canvas to create a block linked to the focused one, also while maximised.
+- Atlas v4: choose existing relationship types from Loom’s graph statistics or enter a custom one per link.
+- Atlas v3: edit blocks, create blocks with typed outgoing links, and archive with confirmation and undo.
+
 - Text, space, kind, all-tag, and relationship filters, plus depth-two neighborhood results.
 - Shared saved views with focus, filters, depth, expansion, and customized card geometry; Read applies and Edit mutates.
 - Revision checks for saved-view updates/deletes and agent tools for listing and mutating views.

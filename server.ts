@@ -34,7 +34,7 @@ import {
 	StoredMachine,
 } from "./contract.ts";
 import { filterNeighborhood, normalizeFilters } from "./filters.ts";
-import { loomBlocks, loomHealth, loomNeighborhood } from "./loom.ts";
+import { loomBlocks, loomHealth, loomNeighborhood, loomRelations, writeBlock } from "./loom.ts";
 import { loomPlugin } from "./plugin.ts";
 
 const AtlasMachine = loomPlugin.thingValue(AtlasKind, "machine", {
@@ -78,9 +78,17 @@ function serveAtlas(host: Parameters<typeof thingServer>[0]): void {
 			};
 			const fetcher = (ctx: Ctx<PiRoamPrincipal>) =>
 				fetcherForCaller(things, connections.value, workspace, machine(), caller, ctx);
+			const write = async (input: Parameters<typeof writeBlock>[1], ctx: Ctx<PiRoamPrincipal>) => {
+				if (input.machine !== machine()) throw invalid("args", "The Atlas Machine changed. Reload this Atlas.");
+				return writeBlock(await fetcher(ctx), input, ctx.abortSignal);
+			};
 			return {
+				createBlock: write,
+				updateBlock: write,
+				archiveBlock: write,
 				machine: () => stored.value,
 				savedViews: () => saved.value,
+				relations: async (_args, ctx) => loomRelations(await fetcher(ctx), ctx.abortSignal),
 				health: async (_args, ctx) => loomHealth(await fetcher(ctx), ctx.abortSignal),
 				search: async (query, ctx) => loomBlocks(await fetcher(ctx), query, ctx.abortSignal),
 				neighborhood: async ({ blockId, depth, filters }, ctx) => {

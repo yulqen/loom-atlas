@@ -175,7 +175,7 @@ const AtlasKindV1 = loomPlugin.thing("atlas", {
 });
 
 /** Version 2 adds filtered search and shared saved views without changing any version-1 member's meaning. */
-export const AtlasKind = AtlasKindV1.evolve((e) =>
+const AtlasKindV2 = AtlasKindV1.evolve((e) =>
 	e
 		.args("search", BlockQuery)
 		.args("neighborhood", NeighborhoodArgs)
@@ -188,6 +188,52 @@ export const AtlasKind = AtlasKindV1.evolve((e) =>
 		.changeTick("edit", { gives: ["read", "configure", "saveView", "deleteView"] }),
 );
 
-/** An Atlas: a read-only Loom graph workspace tied to one Pi Roam Machine. */
+export const BLOCK_KINDS = [
+	"thought",
+	"task",
+	"quote",
+	"question",
+	"entity",
+	"frame",
+	"snippet",
+	"line",
+	"scene",
+	"brief",
+	"draft",
+	"media",
+	"audit",
+] as const;
+const blockId = str({ min: 1, max: 200, pattern: "^[a-zA-Z0-9_-]+$" });
+const content = {
+	machine: MachineId,
+	kind: oneOf(...BLOCK_KINDS),
+	title: str(),
+	body: str(),
+	tags: AtlasTags,
+};
+export const CreateBlock = obj({
+	...content,
+	space: str({ max: 200 }),
+	links: arr(obj({ toId: blockId, rel: str({ pattern: "^[a-z][a-z0-9_]{0,39}$" }) }), { max: 50 }),
+});
+const existing = { machine: MachineId, blockId, expectedUpdatedAt: int({ min: 0 }) };
+export const UpdateBlock = obj({ ...content, ...existing });
+export const ArchiveBlock = obj({ ...existing, archived: bool() });
+const AtlasKindV3 = AtlasKindV2.evolve((e) =>
+	e
+		.addMethod("createBlock", CreateBlock, BlockSummary)
+		.addMethod("updateBlock", UpdateBlock, BlockSummary)
+		.addMethod("archiveBlock", ArchiveBlock, BlockSummary)
+		.changeTick("edit", {
+			gives: ["read", "configure", "saveView", "deleteView", "createBlock", "updateBlock", "archiveBlock"],
+		}),
+);
+
+export const AtlasKind = AtlasKindV3.evolve((e) =>
+	e
+		.addMethod("relations", obj({}), arr(str()))
+		.changeTick("read", { gives: ["machine", "health", "search", "neighborhood", "savedViews", "relations"] }),
+);
+
 export type AtlasId = IdOf<typeof AtlasKind>;
 export const AtlasId = str<AtlasId>();

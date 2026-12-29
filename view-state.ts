@@ -89,3 +89,14 @@ function parseTags(text: string): string[] {
 		),
 	];
 }
+
+type BlockText = { readonly title: string; readonly body: string };
+
+export function blockTitle(block: BlockText, untitled = ""): string {
+	return block.title.trim() || block.body.trim().split(/\r?\n/, 1)[0]?.trim() || untitled;
+}
+
+/** The first line is a display fallback, not a separate title unless explicitly edited. */
+export function titleForSave(original: BlockText | undefined, draft: string): string {
+	return original && draft === blockTitle(original) ? original.title : draft;
+}

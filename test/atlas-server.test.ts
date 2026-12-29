@@ -135,6 +135,9 @@ it("refuses Loom reads when the caller has Read on the Atlas but no Use on its M
 		assert.equal(ref.configure, undefined);
 		assert.equal(ref.saveView, undefined);
 		assert.equal(ref.deleteView, undefined);
+		assert.equal(ref.createBlock, undefined);
+		assert.equal(ref.updateBlock, undefined);
+		assert.equal(ref.archiveBlock, undefined);
 		await refused(ref.health!({}, ctx), "forbidden");
 	});
 });

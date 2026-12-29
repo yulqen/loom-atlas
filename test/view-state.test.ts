@@ -3,6 +3,7 @@ import { it } from "node:test";
 import type { Static } from "@earendil-works/pi-roam/v1";
 import type { SavedView, SavedViewId } from "../contract.ts";
 import {
+	blockTitle,
 	cardsOfRects,
 	clearFilters,
 	draftFromView,
@@ -11,6 +12,7 @@ import {
 	invalidTagOf,
 	rectsOfCards,
 	searchOfDraft,
+	titleForSave,
 } from "../view-state.ts";
 
 it("normalizes form text and turns comma/semicolon separators into search filters", () => {
@@ -79,4 +81,12 @@ it("round-trips card geometry without trusting block ids as object prototypes", 
 	// biome-ignore lint/complexity/useLiteralKeys: computed access is the prototype-safety case under test.
 	assert.deepEqual(rects["__proto__"], { x: 10.5, y: 20, w: 300, h: 220 });
 	assert.deepEqual(cardsOfRects(rects), cards);
+});
+
+it("prefills the displayed heading but does not write a derived title on unrelated edits", () => {
+	const original = { title: "", body: "  \n   First line  \r\nDetails" };
+	assert.equal(blockTitle(original), "First line");
+	assert.equal(titleForSave(original, "First line"), "");
+	assert.equal(titleForSave(original, "New heading"), "New heading");
+	assert.equal(blockTitle({ ...original, title: "Saved title" }), "Saved title");
 });
