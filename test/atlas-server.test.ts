@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import { afterEach, beforeEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, type Static, until } from "@earendil-works/pi-roam/v1";
 import {
 	builtInPlugin,
 	type KindServer,
@@ -11,7 +11,7 @@ import {
 	refused,
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
-import { AtlasKind } from "../contract.ts";
+import { AtlasKind, type SavedViewId, type SavedViewInput } from "../contract.ts";
 import { loomPlugin } from "../plugin.ts";
 import atlasServer from "../server.ts";
 import { TestMachine } from "./machine-fixture/contract.ts";
@@ -45,8 +45,20 @@ beforeEach(async () => {
 							block: block("blk_two", "entity", "Two"),
 						},
 					],
-					outgoing: [],
-					openQuestions: [],
+					outgoing: [
+						{
+							direction: "out",
+							edge: {
+								id: "edg_out",
+								fromId: "blk_one",
+								toId: "blk_three",
+								rel: "raises_question",
+								note: "",
+							},
+							block: block("blk_three", "question", "Three"),
+						},
+					],
+					openQuestions: [block("blk_three", "question", "Three")],
 				}),
 			);
 			return;
@@ -103,6 +115,13 @@ it("reads Loom through a Machine the caller may use", async () => {
 		assert.equal(neighborhood.block.id, "blk_one");
 		assert.equal(neighborhood.incoming[0]?.edge.rel, "mentions");
 		assert.equal(neighborhood.incoming[0]?.block.id, "blk_two");
+		const filtered = await ref.neighborhood!(
+			{ blockId: "blk_one", depth: 1, filters: { relation: "mentions", tags: [] } },
+			ctx,
+		);
+		assert.equal(filtered.incoming.length, 1);
+		assert.equal(filtered.outgoing.length, 0);
+		assert.equal(filtered.openQuestions.length, 0);
 	});
 });
 
@@ -112,10 +131,120 @@ it("refuses Loom reads when the caller has Read on the Atlas but no Use on its M
 	await k.role(k.pi, k.pi, { kind: "person", person: ann.person }, "viewer");
 	await k.holding(ann, k.pi, atlas, async (ref, ctx) => {
 		assert.ok(ref.health !== undefined);
+		assert.ok(ref.savedViews !== undefined);
 		assert.equal(ref.configure, undefined);
+		assert.equal(ref.saveView, undefined);
+		assert.equal(ref.deleteView, undefined);
 		await refused(ref.health!({}, ctx), "forbidden");
 	});
 });
+
+it("saves, normalizes, updates and deletes shared views", async () => {
+	const ann = await k.person("Ann");
+	const atlas = await k.thingIn(k.pi, "amp", { machine });
+	await k.holding(ann, k.pi, atlas, async (ref, ctx) => {
+		assert.equal(ref.savedViews!.value.revision, 0);
+		assert.equal(ref.savedViews!.value.views.length, 0);
+		const { view: first, revision: firstRevision } = await ref.saveView!({ view: viewInput("  Research  ") }, ctx);
+		assert.equal(firstRevision, 1);
+		assert.equal(first.name, "Research");
+		assert.deepEqual(first.filters, {
+			query: "one",
+			space: "general",
+			kind: "thought",
+			relation: "mentions",
+			tags: ["ai", "people"],
+		});
+		const { view: second } = await ref.saveView!({ view: viewInput("Second") }, ctx);
+		assert.notEqual(second.id, first.id);
+		const { view: updated } = await ref.saveView!(
+			{
+				view: { ...viewInput("Research updated"), id: first.id, depth: 1, cards: [] },
+				expectedRevision: 2,
+			},
+			ctx,
+		);
+		assert.equal(updated.depth, 1);
+		assert.equal(updated.expanded, true);
+		assert.equal(ref.savedViews!.value.revision, 3);
+		assert.deepEqual(
+			ref.savedViews!.value.views.map((view) => view.name),
+			["Research updated", "Second"],
+		);
+		assert.deepEqual(await ref.deleteView!({ id: second.id, expectedRevision: 3 }, ctx), { revision: 4 });
+		assert.deepEqual(
+			ref.savedViews!.value.views.map((view) => view.id),
+			[first.id],
+		);
+	});
+});
+
+it("serializes concurrent saves and refuses duplicate names and card ids", async () => {
+	const ann = await k.person("Ann");
+	const atlas = await k.thingIn(k.pi, "amp", { machine });
+	await k.holding(ann, k.pi, atlas, async (ref, ctx) => {
+		const [{ view: first }] = await Promise.all([
+			ref.saveView!({ view: viewInput("First") }, ctx),
+			ref.saveView!({ view: viewInput("Second") }, ctx),
+		]);
+		assert.equal(ref.savedViews!.value.revision, 2);
+		assert.equal(ref.savedViews!.value.views.length, 2);
+		await refused(ref.saveView!({ view: viewInput(" first ") }, ctx), "invalid");
+		await refused(
+			ref.saveView!({ view: { ...viewInput("Stale"), id: first.id }, expectedRevision: 1 }, ctx),
+			"invalid",
+		);
+		await refused(ref.saveView!({ view: { ...viewInput("Missing revision"), id: first.id } }, ctx), "invalid");
+		await refused(ref.deleteView!({ id: first.id, expectedRevision: 1 }, ctx), "invalid");
+		const duplicateCards = viewInput("Duplicate cards");
+		duplicateCards.cards.push({ ...duplicateCards.cards[0]! });
+		await refused(ref.saveView!({ view: duplicateCards }, ctx), "invalid");
+		await refused(
+			ref.deleteView!(
+				{
+					id: "01900000-0000-7000-8000-000000000000" as SavedViewId,
+					expectedRevision: 2,
+				},
+				ctx,
+			),
+			"invalid",
+		);
+		assert.equal(ref.savedViews!.value.revision, 2);
+	});
+});
+
+it("keeps saved views and the Machine when the kind reloads", async () => {
+	const ann = await k.person("Ann");
+	const atlas = await k.thingIn(k.pi, "amp", { machine });
+	let id: SavedViewId | undefined;
+	await k.holding(ann, k.pi, atlas, async (ref, ctx) => {
+		id = (await ref.saveView!({ view: viewInput("Persistent") }, ctx)).view.id;
+	});
+	await k.reload();
+	await k.holding(ann, k.pi, atlas, async (ref, ctx) => {
+		await until(ref.machine!, (value) => value === machine, within("the Atlas Machine", ctx));
+		assert.equal(ref.savedViews!.value.revision, 1);
+		assert.equal(ref.savedViews!.value.views[0]?.id, id);
+		assert.equal(ref.savedViews!.value.views[0]?.name, "Persistent");
+	});
+});
+
+function viewInput(name: string): Static<typeof SavedViewInput> {
+	return {
+		name,
+		blockId: "blk_one",
+		filters: {
+			query: " one ",
+			space: " general ",
+			kind: " thought ",
+			relation: " mentions ",
+			tags: [" ai ", "people", "ai"],
+		},
+		depth: 2,
+		expanded: true,
+		cards: [{ blockId: "blk_one", x: 10.5, y: 20, w: 300, h: 240 }],
+	};
+}
 
 function block(id: string, kind: string, title: string) {
 	return { id, kind, space: "general", title, body: `${title} body`, tags: [] };

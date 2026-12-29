@@ -67,6 +67,51 @@ it("reads block summaries through the supplied Machine fetch", async () => {
 	assert.equal(asked, `${base}/api/blocks?q=one&space=general&limit=1`);
 });
 
+it("passes kind and all tags to Loom before its result limit", async () => {
+	let asked = "";
+	const fetcher: MachineFetch = async (input) => {
+		asked = String(input);
+		return Response.json([
+			{
+				id: "blk_three",
+				kind: "entity",
+				space: "general",
+				title: "Three",
+				body: "",
+				tags: ["ai", "people"],
+			},
+		]);
+	};
+	const blocks = await loomBlocks(fetcher, {
+		query: "one",
+		space: "general",
+		kind: "entity",
+		tags: ["ai", "people"],
+		limit: 1,
+	});
+	assert.equal(asked, `${base}/api/blocks?q=one&space=general&kinds=entity&tags=ai%2Cpeople&limit=1`);
+	assert.deepEqual(
+		blocks.map((block) => block.id),
+		["blk_three"],
+	);
+});
+
+it("preserves descendant-space results from Loom instead of post-filtering them exactly", async () => {
+	let asked = "";
+	const fetcher: MachineFetch = async (input) => {
+		asked = String(input);
+		return Response.json([
+			{ id: "blk_one", kind: "thought", space: "journal/home", title: "One", body: "", tags: [] },
+		]);
+	};
+	const blocks = await loomBlocks(fetcher, { space: "journal" });
+	assert.equal(asked, `${base}/api/blocks?space=journal&limit=20`);
+	assert.deepEqual(
+		blocks.map((block) => block.id),
+		["blk_one"],
+	);
+});
+
 it("reads a neighborhood with its blocks and typed edges", async () => {
 	let asked = "";
 	const fetcher: MachineFetch = async (input) => {

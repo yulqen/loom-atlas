@@ -1,12 +1,14 @@
 // Wire shapes for Loom Atlas. These are data only: every facet can import them.
 import {
 	arr,
+	type Brand,
 	bool,
 	editor,
 	type IdOf,
 	int,
 	lit,
 	method,
+	num,
 	obj,
 	oneOf,
 	opt,
@@ -16,6 +18,7 @@ import {
 	viewer,
 } from "@earendil-works/pi-roam/v1";
 import { MachineId } from "@earendil-works/pi-roam/v1/environments";
+import { MAX_CARD_H, MAX_CARD_W, MIN_CARD_H, MIN_CARD_W } from "./card-geometry.ts";
 import { messages } from "./messages.ts";
 import { loomPlugin } from "./plugin.ts";
 
@@ -38,9 +41,40 @@ const BlockFields = {
 
 export const BlockSummary = obj(BlockFields);
 
-export const BlockQuery = obj({
+const SearchFilterFields = {
 	query: opt(str({ min: 1, max: 200 })),
 	space: opt(str({ min: 1, max: 200 })),
+	kind: opt(str({ min: 1, max: 100 })),
+};
+export const AtlasTags = arr(str({ min: 1, max: 51, pattern: "^\\s*#?[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}\\s*$" }), {
+	max: 20,
+});
+
+/** Stored/read filters keep their original schema so existing saved views never need a data-rewriting migration. */
+export const AtlasFilters = obj({
+	...SearchFilterFields,
+	tags: arr(str({ min: 1, max: 100 }), { max: 20 }),
+	relation: opt(str({ min: 1, max: 100 })),
+});
+
+/** New inputs are canonical Loom tags; normalization trims case/whitespace/# before these values are stored. */
+export const AtlasFilterInput = obj({
+	...SearchFilterFields,
+	tags: AtlasTags,
+	relation: opt(str({ min: 1, max: 100 })),
+});
+
+/** Version 1's search arguments, kept so its contract fingerprint and older holders stay unchanged. */
+const BlockQueryV1 = obj({
+	query: opt(str({ min: 1, max: 200 })),
+	space: opt(str({ min: 1, max: 200 })),
+	limit: opt(int({ min: 1, max: 200 })),
+});
+
+/** Loom applies kind and all tags before LIMIT; relation belongs to neighborhood filters. */
+export const BlockQuery = obj({
+	...SearchFilterFields,
+	tags: opt(AtlasTags),
 	limit: opt(int({ min: 1, max: 200 })),
 });
 
@@ -77,22 +111,57 @@ export const EventsResult = obj({
 export const AtlasView = loomPlugin.view("focus");
 export const AtlasInput = obj({ machine: MachineId });
 export type AtlasInput = Static<typeof AtlasInput>;
-export const NeighborhoodArgs = obj({
+const NeighborhoodArgsV1 = obj({
 	blockId: str({ min: 1, max: 200 }),
 	depth: opt(union([lit(1), lit(2)])),
 });
+export const NeighborhoodArgs = obj({
+	blockId: str({ min: 1, max: 200 }),
+	depth: opt(union([lit(1), lit(2)])),
+	filters: opt(AtlasFilterInput),
+});
 export const StoredMachine = union([MachineId, lit("")]);
 
-/** An Atlas: a read-only Loom graph workspace tied to one Pi Roam Machine. */
-export const AtlasKind = loomPlugin.thing("atlas", {
+export type SavedViewId = Brand<string, "lemon.loom.saved-view">;
+export const SavedViewId = str<SavedViewId>({ min: 1, max: 100 });
+
+/** Only geometry is stored: block content always comes afresh from Loom. */
+export const SavedCard = obj({
+	blockId: str({ min: 1, max: 200 }),
+	x: num(),
+	y: num(),
+	w: num({ min: MIN_CARD_W, max: MAX_CARD_W }),
+	h: num({ min: MIN_CARD_H, max: MAX_CARD_H }),
+});
+
+const SavedViewFields = {
+	name: str({ min: 1, max: 80 }),
+	blockId: opt(str({ min: 1, max: 200 })),
+	depth: union([lit(1), lit(2)]),
+	expanded: bool(),
+	cards: arr(SavedCard, { max: 500 }),
+};
+
+export const SavedView = obj({ id: SavedViewId, ...SavedViewFields, filters: AtlasFilters });
+export const SavedViewInput = obj({ id: opt(SavedViewId), ...SavedViewFields, filters: AtlasFilterInput });
+export const SavedViewsState = obj({
+	revision: int({ min: 0 }),
+	views: arr(SavedView, { max: 50 }),
+});
+export const SaveViewArgs = obj({ view: SavedViewInput, expectedRevision: opt(int({ min: 0 })) });
+export const SaveViewResult = obj({ view: SavedView, revision: int({ min: 0 }) });
+export const DeleteViewArgs = obj({ id: SavedViewId, expectedRevision: int({ min: 0 }) });
+export const RevisionResult = obj({ revision: int({ min: 0 }) });
+
+const AtlasKindV1 = loomPlugin.thing("atlas", {
 	version: 1,
 	make: { atLeast: editor },
 	input: AtlasInput,
 	state: { machine: StoredMachine },
 	methods: {
 		health: method(obj({}), HealthResult),
-		search: method(BlockQuery, arr(BlockSummary)),
-		neighborhood: method(NeighborhoodArgs, NeighborhoodResult),
+		search: method(BlockQueryV1, arr(BlockSummary)),
+		neighborhood: method(NeighborhoodArgsV1, NeighborhoodResult),
 		configure: method(obj({ machine: MachineId }), MachineId),
 	},
 	ticks: {
@@ -105,5 +174,20 @@ export const AtlasKind = loomPlugin.thing("atlas", {
 	},
 });
 
+/** Version 2 adds filtered search and shared saved views without changing any version-1 member's meaning. */
+export const AtlasKind = AtlasKindV1.evolve((e) =>
+	e
+		.args("search", BlockQuery)
+		.args("neighborhood", NeighborhoodArgs)
+		.addState("savedViews", SavedViewsState)
+		.addMethod("saveView", SaveViewArgs, SaveViewResult)
+		.addMethod("deleteView", DeleteViewArgs, RevisionResult)
+		.changeTick("read", {
+			gives: ["machine", "health", "search", "neighborhood", "savedViews"],
+		})
+		.changeTick("edit", { gives: ["read", "configure", "saveView", "deleteView"] }),
+);
+
+/** An Atlas: a read-only Loom graph workspace tied to one Pi Roam Machine. */
 export type AtlasId = IdOf<typeof AtlasKind>;
 export const AtlasId = str<AtlasId>();

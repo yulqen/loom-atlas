@@ -1,0 +1,84 @@
+// Conversion between the explorer's form-friendly draft and the stored wire shapes. Kept pure so restoration and
+// normalization can be tested without a browser.
+import type { Static } from "@earendil-works/pi-roam/v1";
+import type { Rect } from "./card-geometry.ts";
+import type { AtlasFilters, BlockQuery, SavedCard, SavedView } from "./contract.ts";
+import { normalizeFilters } from "./filters.ts";
+
+export type ExplorerDraft = {
+	readonly query: string;
+	readonly space: string;
+	readonly kind: string;
+	readonly tagsText: string;
+	readonly relation: string;
+	readonly depth: 1 | 2;
+	readonly expanded: boolean;
+};
+
+export const EMPTY_EXPLORER: ExplorerDraft = {
+	query: "",
+	space: "",
+	kind: "",
+	tagsText: "",
+	relation: "",
+	depth: 1,
+	expanded: false,
+};
+
+export function filtersOfDraft(draft: ExplorerDraft): Static<typeof AtlasFilters> {
+	return normalizeFilters({
+		query: draft.query,
+		space: draft.space,
+		kind: draft.kind,
+		relation: draft.relation,
+		tags: parseTags(draft.tagsText),
+	});
+}
+
+export function searchOfDraft(draft: ExplorerDraft): Static<typeof BlockQuery> {
+	const filters = filtersOfDraft(draft);
+	return {
+		...(filters.query === undefined ? {} : { query: filters.query }),
+		...(filters.space === undefined ? {} : { space: filters.space }),
+		...(filters.kind === undefined ? {} : { kind: filters.kind }),
+		...(filters.tags.length === 0 ? {} : { tags: filters.tags }),
+		limit: 20,
+	};
+}
+
+export function draftFromView(view: Static<typeof SavedView>): ExplorerDraft {
+	return {
+		query: view.filters.query ?? "",
+		space: view.filters.space ?? "",
+		kind: view.filters.kind ?? "",
+		tagsText: view.filters.tags.join(", "),
+		relation: view.filters.relation ?? "",
+		depth: view.depth,
+		expanded: view.expanded,
+	};
+}
+
+export function clearFilters(draft: ExplorerDraft): ExplorerDraft {
+	return { ...draft, query: "", space: "", kind: "", tagsText: "", relation: "" };
+}
+
+export function cardsOfRects(rects: Readonly<Record<string, Rect>>): Static<typeof SavedCard>[] {
+	return Object.entries(rects).map(([blockId, rect]) => ({ blockId, ...rect }));
+}
+
+export function rectsOfCards(cards: readonly Static<typeof SavedCard>[]): Record<string, Rect> {
+	const rects: Record<string, Rect> = Object.create(null) as Record<string, Rect>;
+	for (const { blockId, x, y, w, h } of cards) rects[blockId] = { x, y, w, h };
+	return rects;
+}
+
+function parseTags(text: string): string[] {
+	return [
+		...new Set(
+			text
+				.split(",")
+				.map((tag) => tag.trim())
+				.filter((tag) => tag !== ""),
+		),
+	];
+}

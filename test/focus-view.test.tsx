@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, it } from "node:test";
+import { BACKGROUND_CONTEXT as context, withTicks } from "@earendil-works/pi-roam/v1";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { type ComponentPage, componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { waitFor } from "@testing-library/dom";
-import { AtlasKind, AtlasView } from "../contract.ts";
+import { type AtlasId, AtlasKind, AtlasView } from "../contract.ts";
 import { startLoom, stopLoom } from "./focus-view.node.ts";
 
 beforeEach(startLoom);
@@ -24,7 +25,7 @@ it("searches, opens a neighborhood, and recenters on the desktop graph", async (
 	assert.equal(centerTimes[2]?.getAttribute("datetime"), "1970-01-03T00:00:00.000Z");
 	const neighborTime = document.querySelector('[data-atlas-graph] [data-atlas-block="blk_two"] time');
 	assert.equal(neighborTime?.getAttribute("datetime"), "1970-01-02T00:00:00.000Z");
-	await page.screen.findByText("Open question");
+	assert.ok((await page.screen.findAllByText("Open question")).length > 0);
 	await page.loaded();
 
 	const neighbor = document.querySelector('[data-atlas-graph] [data-atlas-block="blk_two"]');
@@ -81,6 +82,7 @@ it("drags and resizes cards without recentering on a drag", async () => {
 	const center = document.querySelector<HTMLElement>("[data-atlas-center]");
 	const handle = document.querySelector<HTMLElement>("[data-atlas-center] + [data-resize-handle]");
 	assert.ok(center && handle);
+	handle.scrollIntoView({ block: "center" });
 	const beforeResize = center.getBoundingClientRect();
 	const grip = handle.getBoundingClientRect();
 	const startX = grip.right - 4;
@@ -102,6 +104,7 @@ it("drags and resizes cards without recentering on a drag", async () => {
 
 	const neighbor = document.querySelector<HTMLElement>('[data-atlas-graph] [data-atlas-block="blk_two"]');
 	assert.ok(neighbor);
+	neighbor.scrollIntoView({ block: "center" });
 	const beforeDrag = neighbor.getBoundingClientRect();
 	await page.user.mouse.move({ x: beforeDrag.left + 30, y: beforeDrag.top + 30 });
 	await page.user.mouse.down();
@@ -118,6 +121,141 @@ it("drags and resizes cards without recentering on a drag", async () => {
 	);
 });
 
+it("filters connections and restores a saved depth-two view with its card geometry", async () => {
+	const page = await componentPage({
+		as: "editor",
+		viewport: { width: 1280, height: 1000, phone: false },
+	});
+	await openAtlas(page);
+	await searchAndOpen(page);
+	await page.loaded();
+
+	const kind = await page.screen.findByRole("textbox", { name: "Kind" });
+	await page.user.type(kind, "entity");
+	await waitFor(() => {
+		assert.ok(document.querySelector('[data-atlas-graph] [data-atlas-block="blk_two"]'));
+		assert.equal(document.querySelector('[data-atlas-graph] [data-atlas-block="blk_three"]'), null);
+		assert.equal(document.querySelectorAll("[data-atlas-edge]").length, 1);
+	});
+	await page.user.clear(kind);
+	const relation = await page.screen.findByRole("textbox", { name: "Relationship" });
+	await page.user.type(relation, "about");
+	await waitFor(() => assert.equal(document.querySelector('[data-atlas-graph] [data-atlas-block="blk_two"]'), null));
+	await setDepth(page, 2);
+	await waitFor(() => assert.ok(document.querySelector('[data-atlas-second-hop-block="blk_four"]')));
+
+	const handle = document.querySelector<HTMLElement>("[data-atlas-center] + [data-resize-handle]");
+	const center = document.querySelector<HTMLElement>("[data-atlas-center]");
+	assert.ok(handle && center);
+	handle.scrollIntoView({ block: "center" });
+	handle.focus();
+	const beforeSave = center.getBoundingClientRect().width;
+	await page.user.keyboard("{ArrowRight}");
+	await waitFor(() => assert.ok(center.getBoundingClientRect().width > beforeSave));
+	const savedWidth = center.getBoundingClientRect().width;
+
+	await page.user.type(await page.screen.findByRole("textbox", { name: "View name" }), "About AI");
+	await page.user.click(await page.screen.findByRole("button", { name: "Save view" }));
+	await page.screen.findByText("View saved.");
+	await waitFor(() => assert.ok(document.querySelector('[data-atlas-saved-views] option[value]:not([value=""])')));
+
+	await page.user.click(await page.screen.findByRole("button", { name: "Clear filters" }));
+	await setDepth(page, 1);
+	await page.loaded();
+	const changedHandle = document.querySelector<HTMLElement>("[data-atlas-center] + [data-resize-handle]");
+	const changedCenter = document.querySelector<HTMLElement>("[data-atlas-center]");
+	assert.ok(changedHandle && changedCenter);
+	changedHandle.scrollIntoView({ block: "center" });
+	changedHandle.focus();
+	const beforeChange = changedCenter.getBoundingClientRect().width;
+	await page.user.keyboard("{ArrowRight}");
+	await waitFor(() => assert.ok(changedCenter.getBoundingClientRect().width > beforeChange));
+	const changedWidth = changedCenter.getBoundingClientRect().width;
+	assert.ok(changedWidth > savedWidth);
+
+	await page.user.click(await page.screen.findByRole("button", { name: "Apply view" }));
+	await page.screen.findByText("Saved view applied.");
+	await waitFor(() => {
+		assert.equal((relation as HTMLInputElement).value, "about");
+		assert.equal((document.querySelector('select[aria-label="Depth"]') as HTMLSelectElement).value, "2");
+		assert.ok(document.querySelector('[data-atlas-second-hop-block="blk_four"]'));
+	});
+	await waitFor(() => {
+		const restored = document.querySelector<HTMLElement>("[data-atlas-center]");
+		assert.ok(restored);
+		assert.ok(Math.abs(restored.getBoundingClientRect().width - savedWidth) < 1);
+	});
+});
+
+it("shares saved views with viewers and confirms deletion", async () => {
+	const page = await componentPage({ as: "editor" });
+	await openAtlas(page);
+	await page.user.type(await page.screen.findByRole("textbox", { name: "View name" }), "Shared");
+	await page.user.click(await page.screen.findByRole("button", { name: "Save view" }));
+	await page.screen.findByText("View saved.");
+
+	await page.setRole("viewer");
+	await waitFor(() => {
+		assert.equal(page.screen.queryByRole("button", { name: "Save view" }), null);
+		assert.equal(page.screen.queryByRole("textbox", { name: "View name" }), null);
+		assert.equal(page.screen.queryByRole("button", { name: "Delete view" }), null);
+	});
+	const picker = await page.screen.findByRole("combobox", { name: "Open saved view" });
+	await waitFor(() => assert.equal((picker as HTMLSelectElement).disabled, false));
+	await page.user.click(await page.screen.findByRole("button", { name: "Apply view" }));
+	await page.screen.findByText("Saved view applied.");
+
+	await page.setRole("editor");
+	await page.user.click(await page.screen.findByRole("button", { name: "Delete view" }));
+	await page.user.click(await page.screen.findByRole("button", { name: "Confirm delete" }));
+	await page.screen.findByText("Saved view deleted.");
+	await waitFor(() => assert.equal((picker as HTMLSelectElement).disabled, true));
+	await page.screen.findByText("No saved views yet");
+});
+
+it("refuses a stale draft after another writer advances the live revision", async () => {
+	const page = await componentPage({ as: "editor" });
+	const atlas = await openAtlas(page);
+	const name = await page.screen.findByRole("textbox", { name: "View name" });
+	await page.user.type(name, "Shared");
+	await page.user.click(await page.screen.findByRole("button", { name: "Save view" }));
+	await page.screen.findByText("View saved.");
+	await page.loaded();
+
+	const other = withTicks(
+		await page.host.get(AtlasKind.contract, { workspace: page.team, thing: atlas }, context),
+		"edit",
+	);
+	assert.ok(other);
+	const current = other.savedViews.value.views[0];
+	assert.ok(current);
+	const written = await other.saveView({ view: { ...current, name: "Other window" }, expectedRevision: 1 }, context);
+	assert.equal(written.revision, 2);
+	await waitFor(() =>
+		assert.ok([...document.querySelectorAll("option")].some((option) => option.textContent === "Other window")),
+	);
+
+	await page.user.clear(name);
+	await page.user.type(name, "Local stale");
+	await page.user.click(await page.screen.findByRole("button", { name: "Save view" }));
+	await waitFor(() =>
+		assert.match(document.querySelector("[data-error-line]")?.textContent ?? "", /Saved views changed/),
+	);
+	assert.equal(other.savedViews.value.revision, 2);
+	assert.equal(other.savedViews.value.views[0]?.name, "Other window");
+
+	await page.user.click(await page.screen.findByRole("button", { name: "Apply view" }));
+	await page.screen.findByText("Saved view applied.");
+	await page.user.clear(name);
+	await page.user.type(name, "Local after reapply");
+	await page.user.click(await page.screen.findByRole("button", { name: "Save view" }));
+	await page.screen.findByText("View saved.");
+	await waitFor(() => {
+		assert.equal(other.savedViews.value.revision, 3);
+		assert.equal(other.savedViews.value.views[0]?.name, "Local after reapply");
+	});
+});
+
 it("shows a refused search beside the search controls", async () => {
 	const page = await componentPage({ as: "editor" });
 	await openAtlas(page);
@@ -130,12 +268,20 @@ it("shows a refused search beside the search controls", async () => {
 	);
 });
 
-async function openAtlas(page: ComponentPage): Promise<void> {
+async function openAtlas(page: ComponentPage): Promise<AtlasId> {
 	const machine = (await page.things.placesIn(page.pi)).find((row) => row.kind === ThisDevice.name)?.thing;
 	assert.ok(machine, "This device is seeded");
 	const atlas = await page.make(AtlasKind, { name: "amp", input: { machine } });
 	page.show(atlas, AtlasView);
 	await page.screen.findByRole("textbox", { name: "Search blocks" });
+	return atlas;
+}
+
+async function setDepth(page: ComponentPage, depth: 1 | 2): Promise<void> {
+	const select = (await page.screen.findByRole("combobox", { name: "Depth" })) as HTMLSelectElement;
+	select.focus();
+	await page.user.keyboard(depth === 2 ? "{ArrowDown}" : "{ArrowUp}");
+	await waitFor(() => assert.equal(select.value, String(depth)));
 }
 
 async function searchAndOpen(page: ComponentPage): Promise<void> {

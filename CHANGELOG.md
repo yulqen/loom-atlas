@@ -1,6 +1,16 @@
 ## [Unreleased]
 
+### Added
+
+- Text, space, kind, all-tag, and relationship filters, plus depth-two neighborhood results.
+- Shared saved views with focus, filters, depth, expansion, and customized card geometry; Read applies and Edit mutates.
+- Revision checks for saved-view updates/deletes and agent tools for listing and mutating views.
+- Optional connection filters on the agent Neighborhood tool.
+
 ### Changed
+
+- Atlas kind v2 accepts version-1 search and neighborhood holders while adding optional filters.
+- Loom receives kind and tag search filters natively before its result limit; descendant-space behavior is preserved.
 
 - The Loom port is configurable through `LEMON_LOOM_PORT` in the server's environment (default 8788); the host stays
   loopback on the selected Machine. Test fixtures bind an ephemeral port, so the suite runs beside a real Loom.

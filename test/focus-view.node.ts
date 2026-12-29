@@ -12,7 +12,29 @@ export async function startLoom(): Promise<void> {
 			return;
 		}
 		if (url.pathname === "/api/blocks") {
-			response.end(JSON.stringify([block("blk_one", "thought", "One")]));
+			const query = (url.searchParams.get("q") ?? "").toLowerCase();
+			const space = url.searchParams.get("space");
+			const kind = url.searchParams.get("kinds")?.toLowerCase();
+			const tags = (url.searchParams.get("tags") ?? "")
+				.split(",")
+				.map((tag) => tag.trim().replace(/^#/, "").toLowerCase())
+				.filter((tag) => tag !== "");
+			const limit = Math.min(200, Math.max(1, Number(url.searchParams.get("limit")) || 20));
+			const blocks = [
+				block("blk_one", "thought", "One"),
+				block("blk_two", "entity", "Two"),
+				block("blk_three", "question", "Open question"),
+			]
+				.filter(
+					(candidate) =>
+						(space === null || candidate.space === space) &&
+						(kind === undefined || candidate.kind === kind) &&
+						tags.every((tag) => candidate.tags.includes(tag)) &&
+						(query === "" ||
+							`${candidate.title} ${candidate.body} ${candidate.tags.join(" ")}`.toLowerCase().includes(query)),
+				)
+				.slice(0, limit);
+			response.end(JSON.stringify(blocks));
 			return;
 		}
 		if (url.pathname === "/api/blocks/blk_one/neighborhood") {
@@ -28,8 +50,29 @@ export async function startLoom(): Promise<void> {
 							"mentions",
 						),
 					],
-					outgoing: [neighbor("blk_three", "question", "Three", "out", "raises_question")],
-					openQuestions: [block("blk_q", "question", "Open question")],
+					outgoing: [neighbor("blk_three", "question", "Open question", "out", "raises_question")],
+					openQuestions: [block("blk_three", "question", "Open question")],
+					...(url.searchParams.get("depth") === "2"
+						? {
+								secondHop: [block("blk_four", "thought", "Four")],
+								secondEdges: [
+									{
+										id: "edge-second-about",
+										fromId: "blk_one",
+										toId: "blk_four",
+										rel: "about",
+										note: "",
+									},
+									{
+										id: "edge-second-mentions",
+										fromId: "blk_two",
+										toId: "blk_four",
+										rel: "mentions",
+										note: "",
+									},
+								],
+							}
+						: {}),
 				}),
 			);
 			return;
@@ -73,7 +116,7 @@ function block(id: string, kind: string, title: string) {
 		space: "general",
 		title,
 		body: `${title} body`,
-		tags: [],
+		tags: id === "blk_one" ? ["ai", "focus"] : id === "blk_two" ? ["ai", "people"] : ["ai"],
 		createdAt: 0,
 		updatedAt: 86_400_000,
 		lastTouchedAt: 172_800_000,

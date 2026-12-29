@@ -1,6 +1,7 @@
 // Loom Atlas on the server: a configured Atlas kind whose methods check the caller's Machine access before every
-// Loom request. Loom's host is fixed to loopback on the selected Machine and its port comes from the server's own
-// environment (LEMON_LOOM_PORT); no caller-supplied URL is accepted.
+// Loom request. The host stays loopback on the selected Machine and its port comes from the server's own
+// environment (LEMON_LOOM_PORT, default 8788); no caller-supplied URL is accepted. Saved views are Atlas state, not
+// Loom writes, and their mutations stay behind the kind's Edit tick.
 import {
 	type Caller,
 	type Ctx,
@@ -9,6 +10,8 @@ import {
 	invalid,
 	type PiRoamPrincipal,
 	type Reference,
+	type Static,
+	uuidv7,
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
@@ -20,7 +23,17 @@ import {
 	machineAnswer,
 	machineFetch,
 } from "@earendil-works/pi-roam/v1/server/environments";
-import { AtlasKind, AtlasView, StoredMachine } from "./contract.ts";
+import {
+	AtlasKind,
+	AtlasView,
+	type RevisionResult,
+	type SavedView,
+	type SavedViewId,
+	type SavedViewInput,
+	SavedViewsState,
+	StoredMachine,
+} from "./contract.ts";
+import { filterNeighborhood, normalizeFilters } from "./filters.ts";
 import { loomBlocks, loomHealth, loomNeighborhood } from "./loom.ts";
 import { loomPlugin } from "./plugin.ts";
 
@@ -30,16 +43,32 @@ const AtlasMachine = loomPlugin.thingValue(AtlasKind, "machine", {
 	empty: "",
 });
 
+const AtlasSavedViews = loomPlugin.thingValue(AtlasKind, "saved-views", {
+	version: 1,
+	schema: SavedViewsState,
+	empty: { revision: 0, views: [] },
+});
+
 export default defineFacet((host) => {
 	serveAtlas(host);
 });
 
 function serveAtlas(host: Parameters<typeof thingServer>[0]): void {
 	thingServer(host, AtlasKind, {
-		values: [AtlasMachine],
 		policy: { restrict: {} },
+		values: [AtlasMachine, AtlasSavedViews],
+		// Version 2 only widened search and neighborhood with optional filters; version-1 arguments pass through.
+		accepts: {
+			1: {
+				methods: {
+					search: { args: (old) => old },
+					neighborhood: { args: (old) => old },
+				},
+			},
+		},
 		implement: ({ thing, workspace, caller, self }) => {
 			const stored = AtlasMachine.at(self, thing);
+			const saved = AtlasSavedViews.at(self, thing);
 			const things = self.get(Things, {});
 			const connections = self.registry(MachineConnections);
 			const machine = (): MachineId => {
@@ -51,14 +80,73 @@ function serveAtlas(host: Parameters<typeof thingServer>[0]): void {
 				fetcherForCaller(things, connections.value, workspace, machine(), caller, ctx);
 			return {
 				machine: () => stored.value,
+				savedViews: () => saved.value,
 				health: async (_args, ctx) => loomHealth(await fetcher(ctx), ctx.abortSignal),
 				search: async (query, ctx) => loomBlocks(await fetcher(ctx), query, ctx.abortSignal),
-				neighborhood: async ({ blockId, depth }, ctx) =>
-					loomNeighborhood(await fetcher(ctx), blockId, depth ?? 1, ctx.abortSignal),
+				neighborhood: async ({ blockId, depth, filters }, ctx) => {
+					const result = await loomNeighborhood(await fetcher(ctx), blockId, depth ?? 1, ctx.abortSignal);
+					return filters === undefined ? result : filterNeighborhood(result, normalizeFilters(filters));
+				},
 				configure: async ({ machine: next }, ctx) => {
 					await checkCallerMachine(things, workspace, next, caller, ctx);
 					await stored.update(() => next, ctx);
 					return next;
+				},
+				saveView: async ({ view, expectedRevision }, ctx) => {
+					const id = view.id ?? (uuidv7() as SavedViewId);
+					const next = normalizeView(view, id);
+					let written!: Static<typeof SavedView>;
+					let revision = 0;
+					await saved.update((current) => {
+						checkViewRevision(current.revision, expectedRevision, view.id !== undefined);
+						const index = current.views.findIndex((candidate) => candidate.id === id);
+						if (view.id !== undefined && index < 0) {
+							throw invalid("args", "loom-atlas: saved view does not exist", {
+								message: "That saved view no longer exists. Reload the list and try again.",
+							});
+						}
+						if (view.id === undefined && index >= 0) {
+							throw invalid("args", "loom-atlas: saved view id already exists");
+						}
+						if (index < 0 && current.views.length >= 50) {
+							throw invalid("args", "loom-atlas: an Atlas holds at most 50 saved views", {
+								message: "This Atlas already has 50 saved views. Delete one before adding another.",
+							});
+						}
+						if (
+							current.views.some(
+								(candidate) => candidate.id !== id && candidate.name.toLowerCase() === next.name.toLowerCase(),
+							)
+						) {
+							throw invalid("args", "loom-atlas: saved view names are unique", {
+								message: "Another saved view already uses that name.",
+							});
+						}
+						const views = [...current.views];
+						if (index < 0) views.push(next);
+						else views[index] = next;
+						written = next;
+						revision = current.revision + 1;
+						return { revision, views };
+					}, ctx);
+					return { view: written, revision };
+				},
+				deleteView: async ({ id, expectedRevision }, ctx): Promise<Static<typeof RevisionResult>> => {
+					let revision = 0;
+					await saved.update((current) => {
+						checkViewRevision(current.revision, expectedRevision, true);
+						if (!current.views.some((candidate) => candidate.id === id)) {
+							throw invalid("args", "loom-atlas: saved view does not exist", {
+								message: "That saved view no longer exists. Reload the list and try again.",
+							});
+						}
+						revision = current.revision + 1;
+						return {
+							revision,
+							views: current.views.filter((candidate) => candidate.id !== id),
+						};
+					}, ctx);
+					return { revision };
 				},
 			};
 		},
@@ -72,6 +160,57 @@ function serveAtlas(host: Parameters<typeof thingServer>[0]): void {
 			return { view: AtlasView };
 		},
 	});
+}
+
+function normalizeView(view: Static<typeof SavedViewInput>, id: SavedViewId): Static<typeof SavedView> {
+	const name = view.name.trim();
+	if (name === "") {
+		throw invalid("args", "loom-atlas: saved view name is blank", { message: "Give the saved view a name." });
+	}
+	const blockId = clean(view.blockId);
+	const filters = normalizeFilters(view.filters);
+	const cardIds = new Set<string>();
+	const cards = view.cards.map((card) => {
+		if (card.blockId.trim() === "") {
+			throw invalid("args", "loom-atlas: a saved card has no block id", {
+				message: "Every saved card needs a block id.",
+			});
+		}
+		if (cardIds.has(card.blockId)) {
+			throw invalid("args", "loom-atlas: saved card block ids are unique", {
+				message: "A saved view can hold only one layout adjustment per block.",
+			});
+		}
+		cardIds.add(card.blockId);
+		return { ...card };
+	});
+	return {
+		id,
+		name,
+		...(blockId === undefined ? {} : { blockId }),
+		filters,
+		depth: view.depth,
+		expanded: view.expanded,
+		cards,
+	};
+}
+
+function checkViewRevision(current: number, expected: number | undefined, required: boolean): void {
+	if (required && expected === undefined) {
+		throw invalid("args", "loom-atlas: expectedRevision is required for this saved-view mutation", {
+			message: "Read the latest saved-view revision before changing this view.",
+		});
+	}
+	if (expected !== undefined && current !== expected) {
+		throw invalid("args", "Saved views changed in another window. Review the latest list before trying again.", {
+			message: "Saved views changed in another window. Review the latest list before trying again.",
+		});
+	}
+}
+
+function clean(value: string | undefined): string | undefined {
+	const trimmed = value?.trim();
+	return trimmed === undefined || trimmed === "" ? undefined : trimmed;
 }
 
 async function fetcherForCaller(
@@ -93,7 +232,7 @@ async function checkCallerMachine(
 	machine: MachineId,
 	caller: Caller,
 	ctx: Ctx<PiRoamPrincipal>,
-): Promise<void> {
+) {
 	const answer = await machineAnswer(things, workspace, machine, caller, ctx);
 	checkMachine(machine, caller, answer);
 }

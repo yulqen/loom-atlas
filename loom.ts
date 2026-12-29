@@ -89,6 +89,10 @@ export async function loomBlocks(
 	const url = new URL("/api/blocks", loomBase());
 	if (query.query !== undefined) url.searchParams.set("q", query.query);
 	if (query.space !== undefined) url.searchParams.set("space", query.space);
+	if (query.kind !== undefined) url.searchParams.set("kinds", query.kind);
+	if ((query.tags?.length ?? 0) > 0) url.searchParams.set("tags", query.tags!.join(","));
+	// Loom applies every search filter before LIMIT. In particular, space includes descendant spaces and tags are
+	// all-required, so Atlas must not post-filter these results with different semantics.
 	url.searchParams.set("limit", String(query.limit ?? 20));
 	const response = await fetcher(url, { signal: requestSignal(signal) });
 	const wire = await readJson(response, arr(WireBlock));

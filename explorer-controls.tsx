@@ -1,0 +1,212 @@
+// Search/filter and saved-view controls for the Focus explorer. Native selects keep depth and view choice keyboard
+// accessible; all Loom reads and saved-view writes remain actions on the held Atlas in FocusScreen.
+import { Button, Input, Text } from "@earendil-works/elanor-react";
+import type { Static } from "@earendil-works/pi-roam/v1";
+import { useMessages } from "@earendil-works/pi-roam/v1/web";
+import { useId, useState } from "react";
+import type { SavedView, SavedViewId, SavedViewsState } from "./contract.ts";
+import styles from "./focus-view.module.css";
+import { messages } from "./messages.ts";
+import { clearFilters, type ExplorerDraft } from "./view-state.ts";
+
+export function FilterControls({
+	draft,
+	pending,
+	onChange,
+	onSearch,
+}: {
+	readonly draft: ExplorerDraft;
+	readonly pending: boolean;
+	readonly onChange: (draft: ExplorerDraft) => void;
+	readonly onSearch: () => void;
+}) {
+	const { t } = useMessages(messages);
+	return (
+		<section className={styles.filters} aria-label={t("filters")} data-atlas-filters>
+			<div className={styles.searchRow}>
+				<Input
+					className={styles.searchField}
+					aria-label={t("search")}
+					placeholder={t("searchPlaceholder")}
+					value={draft.query}
+					onChange={(event) => onChange({ ...draft, query: event.currentTarget.value })}
+					onKeyDown={(event) => {
+						if (event.key === "Enter") onSearch();
+					}}
+				/>
+				<Button pending={pending} onClick={onSearch}>
+					{t("searchButton")}
+				</Button>
+				<Button hierarchy="tertiary" disabled={pending} onClick={() => onChange(clearFilters(draft))}>
+					{t("clearFilters")}
+				</Button>
+			</div>
+			<div className={styles.filterGrid}>
+				<FilterField label={t("space")} value={draft.space} placeholder={t("spacePlaceholder")}>
+					{(value) => onChange({ ...draft, space: value })}
+				</FilterField>
+				<FilterField label={t("kind")} value={draft.kind} placeholder={t("kindPlaceholder")}>
+					{(value) => onChange({ ...draft, kind: value })}
+				</FilterField>
+				<FilterField label={t("tags")} value={draft.tagsText} placeholder={t("tagsPlaceholder")}>
+					{(value) => onChange({ ...draft, tagsText: value })}
+				</FilterField>
+				<FilterField label={t("relation")} value={draft.relation} placeholder={t("relationPlaceholder")}>
+					{(value) => onChange({ ...draft, relation: value })}
+				</FilterField>
+				<label className={styles.filterField}>
+					<span>{t("depth")}</span>
+					<select
+						aria-label={t("depth")}
+						value={draft.depth}
+						disabled={pending}
+						onChange={(event) => onChange({ ...draft, depth: event.currentTarget.value === "2" ? 2 : 1 })}
+					>
+						<option value={1}>{t("depthOne")}</option>
+						<option value={2}>{t("depthTwo")}</option>
+					</select>
+				</label>
+			</div>
+			<p className={styles.filterHelp}>{t("filterHelp")}</p>
+		</section>
+	);
+}
+
+function FilterField({
+	label,
+	value,
+	placeholder,
+	children,
+}: {
+	readonly label: string;
+	readonly value: string;
+	readonly placeholder: string;
+	readonly children: (value: string) => void;
+}) {
+	const id = useId();
+	return (
+		<label className={styles.filterField} htmlFor={id}>
+			<span>{label}</span>
+			<Input
+				id={id}
+				aria-label={label}
+				value={value}
+				placeholder={placeholder}
+				onChange={(event) => children(event.currentTarget.value)}
+			/>
+		</label>
+	);
+}
+
+export function SavedViewsPanel({
+	state,
+	canEdit,
+	pending,
+	selectedId,
+	name,
+	notice,
+	onSelect,
+	onName,
+	onNew,
+	onSave,
+	onDelete,
+}: {
+	readonly state: Static<typeof SavedViewsState>;
+	readonly canEdit: boolean;
+	readonly pending: boolean;
+	readonly selectedId: SavedViewId | "";
+	readonly name: string;
+	readonly notice: string | undefined;
+	readonly onSelect: (view: Static<typeof SavedView>) => void;
+	readonly onName: (name: string) => void;
+	readonly onNew: () => void;
+	readonly onSave: () => void;
+	readonly onDelete: () => void;
+}) {
+	const { t } = useMessages(messages);
+	const [confirmDeleteId, setConfirmDeleteId] = useState<SavedViewId>();
+	const confirming = selectedId !== "" && confirmDeleteId === selectedId;
+	return (
+		<section className={styles.savedViews} aria-label={t("savedViews")} data-atlas-saved-views>
+			<div className={styles.savedViewsHeading}>
+				<h2>{t("savedViews")}</h2>
+				<span className={styles.meta}>{t("sharedViews")}</span>
+			</div>
+			<div className={styles.savedViewRow}>
+				<label className={styles.viewPicker}>
+					<span>{t("chooseView")}</span>
+					<select
+						aria-label={t("chooseView")}
+						value={selectedId}
+						disabled={pending || state.views.length === 0}
+						onChange={(event) => {
+							setConfirmDeleteId(undefined);
+							const view = state.views.find((candidate) => candidate.id === event.currentTarget.value);
+							if (view !== undefined) onSelect(view);
+							else onNew();
+						}}
+					>
+						<option value="">{state.views.length === 0 ? t("noSavedViews") : t("chooseViewPlaceholder")}</option>
+						{state.views.map((view) => (
+							<option key={view.id} value={view.id}>
+								{view.name}
+							</option>
+						))}
+					</select>
+				</label>
+				<Button
+					hierarchy="tertiary"
+					disabled={pending || selectedId === ""}
+					onClick={() => {
+						setConfirmDeleteId(undefined);
+						const view = state.views.find((candidate) => candidate.id === selectedId);
+						if (view !== undefined) onSelect(view);
+					}}
+				>
+					{t("applyView")}
+				</Button>
+				{canEdit ? (
+					<>
+						<Input
+							aria-label={t("viewName")}
+							placeholder={t("viewNamePlaceholder")}
+							value={name}
+							disabled={pending}
+							onChange={(event) => onName(event.currentTarget.value)}
+						/>
+						<Button disabled={pending || name.trim() === ""} pending={pending} onClick={onSave}>
+							{t("saveView")}
+						</Button>
+						<Button hierarchy="tertiary" disabled={pending} onClick={onNew}>
+							{t("newView")}
+						</Button>
+					</>
+				) : null}
+			</div>
+			{canEdit && selectedId !== "" ? (
+				confirming ? (
+					<div className={styles.savedViewRow} data-atlas-confirm-delete>
+						<Text>{t("confirmDelete")}</Text>
+						<Button disabled={pending} onClick={onDelete}>
+							{t("confirmDeleteButton")}
+						</Button>
+						<Button hierarchy="tertiary" disabled={pending} onClick={() => setConfirmDeleteId(undefined)}>
+							{t("cancel")}
+						</Button>
+					</div>
+				) : (
+					<div>
+						<Button hierarchy="tertiary" disabled={pending} onClick={() => setConfirmDeleteId(selectedId)}>
+							{t("deleteView")}
+						</Button>
+					</div>
+				)
+			) : null}
+			{notice !== undefined ? (
+				<output className={styles.notice} data-atlas-view-notice>
+					{notice}
+				</output>
+			) : null}
+		</section>
+	);
+}

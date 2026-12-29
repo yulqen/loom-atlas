@@ -25,12 +25,34 @@ import {
 	thingTools,
 	WORKSPACE_FROM,
 } from "@earendil-works/pi-roam/v1/worker/harness";
-import { AtlasId, AtlasKind, BlockSummary, HealthResult, NeighborhoodResult } from "./contract.ts";
+import {
+	AtlasFilterInput,
+	AtlasId,
+	AtlasKind,
+	AtlasTags,
+	BlockSummary,
+	HealthResult,
+	NeighborhoodResult,
+	RevisionResult,
+	SavedViewId,
+	SavedViewInput,
+	SavedViewsState,
+	SaveViewResult,
+} from "./contract.ts";
 
 export default defineFacet((_host, self) => {
 	thingTools(self, AtlasKind, {
 		description: "Loom Atlas: read-only search and neighborhood visualization through a Pi Roam Machine.",
-		tools: ({ here }) => [make(here), health(), search(), neighborhood(), configure()],
+		tools: ({ here }) => [
+			make(here),
+			health(),
+			search(),
+			neighborhood(),
+			views(),
+			saveView(),
+			deleteView(),
+			configure(),
+		],
 	});
 });
 
@@ -83,6 +105,8 @@ function search() {
 			atlas: AtlasId,
 			query: opt(str({ min: 1, max: 200 })),
 			space: opt(str({ min: 1, max: 200 })),
+			kind: opt(str({ min: 1, max: 100 })),
+			tags: opt(AtlasTags),
 			limit: opt(int({ min: 1, max: 200 })),
 		}),
 		structuredOutputSchema: obj({ blocks: arr(BlockSummary) }),
@@ -100,19 +124,83 @@ function search() {
 function neighborhood() {
 	return defineTool({
 		name: "neighborhood",
-		description: `Reads a block's typed incoming and outgoing neighborhood through an Atlas (${ATLAS_FROM}).`,
+		description:
+			`Reads a block's typed incoming and outgoing neighborhood through an Atlas (${ATLAS_FROM}). ` +
+			"Optional filters apply exact space/kind, all tags and relation to the returned connections.",
 		parameters: obj({
 			atlas: AtlasId,
 			blockId: str({ min: 1, max: 200 }),
 			depth: opt(union([lit(1), lit(2)])),
+			filters: opt(AtlasFilterInput),
 		}),
 		structuredOutputSchema: NeighborhoodResult,
 		replay: "safe",
-		execute: async ({ atlas, blockId, depth }, _api, context) =>
+		execute: async ({ atlas, ...args }, _api, context) =>
 			answered(
 				await chord(async (ctx) => {
 					const read = await getThingWith(AtlasKind, atlas, "read", ctx);
-					return read.neighborhood({ blockId, ...(depth === undefined ? {} : { depth }) }, ctx);
+					return read.neighborhood(args, ctx);
+				}, context),
+			),
+	});
+}
+
+/** `views`: the shared saved views and their revision. */
+function views() {
+	return defineTool({
+		name: "views",
+		description: `Lists an Atlas's shared saved views (${ATLAS_FROM}). Answers \`{ revision, views }\`.`,
+		parameters: obj({ atlas: AtlasId }),
+		structuredOutputSchema: SavedViewsState,
+		replay: "safe",
+		execute: async ({ atlas }, _api, context) =>
+			answered(
+				await chord(async (ctx) => {
+					const read = await getThingWith(AtlasKind, atlas, "read", ctx);
+					return read.savedViews.value;
+				}, context),
+			),
+	});
+}
+
+/** `saveView`: creates a view, or replaces the one named by its optional id. */
+function saveView() {
+	return defineTool({
+		name: "save-view",
+		description:
+			`Creates or updates a shared saved view (${ATLAS_FROM}); needs Edit on the Atlas. ` +
+			"The view stores its name, optional focus block, filters, depth, expansion and card geometry; Loom stays read-only. " +
+			"expectedRevision is required when updating; creates may omit it.",
+		parameters: obj({
+			atlas: AtlasId,
+			view: SavedViewInput,
+			expectedRevision: opt(int({ min: 0 })),
+		}),
+		structuredOutputSchema: SaveViewResult,
+		execute: async ({ atlas, view, expectedRevision }, _api, context) =>
+			answered(
+				await chord(async (ctx) => {
+					const edit = await getThingWith(AtlasKind, atlas, "edit", ctx);
+					return edit.saveView({ view, ...(expectedRevision === undefined ? {} : { expectedRevision }) }, ctx);
+				}, context),
+			),
+	});
+}
+
+/** `deleteView`: removes one shared saved view. */
+function deleteView() {
+	return defineTool({
+		name: "delete-view",
+		description:
+			`Deletes a shared saved view (${ATLAS_FROM}); needs Edit on the Atlas and its latest expectedRevision. ` +
+			"Answers `{ revision }`.",
+		parameters: obj({ atlas: AtlasId, id: SavedViewId, expectedRevision: int({ min: 0 }) }),
+		structuredOutputSchema: RevisionResult,
+		execute: async ({ atlas, id, expectedRevision }, _api, context) =>
+			answered(
+				await chord(async (ctx) => {
+					const edit = await getThingWith(AtlasKind, atlas, "edit", ctx);
+					return edit.deleteView({ id, expectedRevision }, ctx);
 				}, context),
 			),
 	});

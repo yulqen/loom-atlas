@@ -315,6 +315,81 @@ button.node:hover {
 	gap: var(--semantic-dimension-space-gap-small);
 }
 
+.filters,
+.savedViews {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+	padding: var(--semantic-dimension-space-padding-medium);
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-medium);
+}
+
+.filterGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.filterField,
+.viewPicker {
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+	min-inline-size: 0;
+	color: var(--semantic-color-text-secondary);
+	font-size: 0.875rem;
+}
+
+.filterField select,
+.viewPicker select {
+	box-sizing: border-box;
+	inline-size: 100%;
+	min-block-size: 2.5rem;
+	padding: 0.5rem;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-canvas);
+	color: var(--semantic-color-text-primary);
+	font: inherit;
+}
+
+.filterHelp,
+.notice {
+	display: block;
+	margin: 0;
+	color: var(--semantic-color-text-secondary);
+	font-size: 0.875rem;
+	line-height: 1.45;
+}
+
+.savedViewsHeading,
+.savedViewRow {
+	display: flex;
+	align-items: end;
+	flex-wrap: wrap;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.savedViewsHeading {
+	align-items: baseline;
+	justify-content: space-between;
+}
+
+.savedViewsHeading h2 {
+	margin: 0;
+	font-size: 1rem;
+}
+
+.viewPicker {
+	flex: 1 1 14rem;
+}
+
+.savedViewRow > input {
+	flex: 1 1 12rem;
+	min-inline-size: 0;
+}
+
 @keyframes focus-in {
 	from {
 		opacity: 0;
@@ -328,8 +403,10 @@ button.node:hover {
 	}
 
 	.header,
-	.searchRow {
+	.searchRow,
+	.savedViewRow {
 		flex-direction: column;
+		align-items: stretch;
 	}
 
 	.header {
