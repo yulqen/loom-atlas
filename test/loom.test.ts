@@ -3,9 +3,15 @@ import { it } from "node:test";
 import type { MachineFetch, MachineId } from "@earendil-works/pi-roam/v1/environments";
 import {
 	loomBlocks,
+	loomBlocksByIds,
+	loomCreateOutlineChild,
 	loomHealth,
+	loomMoveOutlineChild,
 	loomNeighborhood,
+	loomOutlineChildren,
 	loomRelations,
+	loomRemoveOutlineChild,
+	loomReorderOutlineChildren,
 	probeLoomEvents,
 	writeBlock,
 	writeLink,
@@ -347,4 +353,147 @@ it("moves a block only when its space changes", async () => {
 	assert.deepEqual(patch, { title: "A", body: "", addTags: [], removeTags: [] });
 	await writeBlock(fetcher, { ...update, space: "health" });
 	assert.deepEqual(patch, { title: "A", body: "", space: "health", addTags: [], removeTags: [] });
+});
+
+it("reads lazy outline children with position zero, overlays, revisions, and a cursor", async () => {
+	let asked = "";
+	const fetcher: MachineFetch = async (input) => {
+		asked = String(input);
+		return Response.json({
+			parent: { id: "blk_root", kind: "question", space: "work", title: "Root", body: "", tags: [] },
+			parentRevision: 4,
+			children: [
+				{
+					block: { id: "blk_a", kind: "thought", space: "work", title: "A", body: "A", tags: [] },
+					structuralEdge: {
+						id: "edg_a_root",
+						fromId: "blk_a",
+						toId: "blk_root",
+						rel: "child_of",
+						note: "",
+						position: 0,
+					},
+					overlays: [{ id: "edg_answer", fromId: "blk_a", toId: "blk_root", rel: "answers", note: "" }],
+					childRevision: 2,
+					hasChildren: true,
+				},
+			],
+			nextCursor: { afterPosition: 0, afterEdgeId: "edg_a_root" },
+		});
+	};
+	const result = await loomOutlineChildren(fetcher, {
+		parentId: "blk root",
+		limit: 1,
+		afterPosition: -1,
+		afterEdgeId: "edg_previous",
+	});
+	assert.equal(
+		asked,
+		`${base}/api/blocks/blk%20root/outline-children?limit=1&afterPosition=-1&afterEdgeId=edg_previous`,
+	);
+	assert.equal(result.parentRevision, 4);
+	assert.equal(result.children[0]?.structuralEdge.position, 0);
+	assert.equal(result.children[0]?.overlays[0]?.rel, "answers");
+	assert.equal(result.children[0]?.overlays[0]?.position, undefined);
+	assert.equal(result.children[0]?.childRevision, 2);
+	assert.equal(result.children[0]?.hasChildren, true);
+	assert.deepEqual(result.nextCursor, { afterPosition: 0, afterEdgeId: "edg_a_root" });
+});
+
+it("writes outline mutations without leaking Atlas machine args into Loom payloads", async () => {
+	const calls: { method: string; path: string; body: Record<string, unknown> }[] = [];
+	const fetcher: MachineFetch = async (input, init) => {
+		const url = new URL(String(input));
+		calls.push({ method: init?.method ?? "GET", path: url.pathname, body: JSON.parse(String(init?.body)) });
+		return Response.json({
+			structuralEdge: {
+				id: "edg_new",
+				fromId: "blk_a",
+				toId: "blk_root",
+				rel: "child_of",
+				note: "",
+				position: 0,
+			},
+			childRevision: 1,
+			parentRevision: 2,
+		});
+	};
+	const machine = "test" as MachineId;
+	const created = await loomCreateOutlineChild(fetcher, {
+		machine,
+		parentId: "blk_root",
+		expectedParentRevision: 2,
+		placement: { position: "end" },
+		block: { kind: "thought", title: "A", body: "A" },
+		space: "",
+	});
+	assert.equal(created.structuralEdge?.position, 0);
+	await loomMoveOutlineChild(fetcher, {
+		machine,
+		structuralEdgeId: "edg_new",
+		toParentId: "blk_other",
+		expected: { childRevision: 1, fromParentRevision: 2, toParentRevision: 3 },
+		placement: { afterEdgeId: "edg_sibling" },
+	});
+	await loomReorderOutlineChildren(fetcher, {
+		machine,
+		parentId: "blk_root",
+		expectedParentRevision: 2,
+		orderedStructuralEdgeIds: ["edg_b", "edg_a"],
+	});
+	await loomRemoveOutlineChild(fetcher, {
+		machine,
+		structuralEdgeId: "edg_new",
+		expectedChildRevision: 1,
+		expectedParentRevision: 2,
+	});
+	assert.deepEqual(
+		calls.map((call) => [call.method, call.path]),
+		[
+			["POST", "/api/blocks/blk_root/outline-children"],
+			["POST", "/api/outline/move"],
+			["POST", "/api/outline/reorder"],
+			["POST", "/api/outline/remove"],
+		],
+	);
+	for (const call of calls) assert.equal("machine" in call.body, false);
+	assert.equal("parentId" in calls[0]!.body, false);
+	assert.equal(calls[0]!.body.space, "");
+	assert.equal(calls[1]!.body.structuralEdgeId, "edg_new");
+	assert.equal(calls[2]!.body.parentId, "blk_root");
+	assert.deepEqual(calls[2]!.body.orderedStructuralEdgeIds, ["edg_b", "edg_a"]);
+	assert.equal(calls[3]!.body.expectedChildRevision, 1);
+});
+
+it("resolves inline targets in batches, deduplicates ids, and skips missing or archived blocks", async () => {
+	const asked: string[] = [];
+	const fetcher: MachineFetch = async (input) => {
+		const url = new URL(String(input));
+		asked.push(url.pathname);
+		const id = decodeURIComponent(url.pathname.slice("/api/blocks/".length));
+		if (id === "blk_missing") return new Response("not found", { status: 404 });
+		return Response.json({
+			id,
+			kind: "entity",
+			space: "general",
+			title: id === "blk_gish" ? "Gish (Remastered)" : "Other",
+			body: "",
+			tags: [],
+			archived: id === "blk_archived",
+		});
+	};
+	const blocks = await loomBlocksByIds(fetcher, {
+		ids: ["blk_gish", "blk_gish", "blk_missing", "blk_archived", "blk_other"],
+	});
+	assert.deepEqual(
+		blocks.map((block) => block.id),
+		["blk_gish", "blk_other"],
+	);
+	assert.equal(blocks[0]?.title, "Gish (Remastered)");
+	assert.deepEqual(asked, [
+		"/api/blocks/blk_gish",
+		"/api/blocks/blk_missing",
+		"/api/blocks/blk_archived",
+		"/api/blocks/blk_other",
+	]);
 });

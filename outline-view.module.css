@@ -1,0 +1,325 @@
+.view {
+	box-sizing: border-box;
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-medium);
+	inline-size: 100%;
+	max-inline-size: 1200px;
+	margin-inline: auto;
+	padding: var(--semantic-dimension-space-padding-large);
+	color: var(--semantic-color-text-primary);
+	font-family: var(--semantic-font-family-ui);
+}
+
+.header,
+.root,
+.rowMain,
+.rowActions,
+.searchRow,
+.breadcrumbs,
+.overlays,
+.overlayEditor,
+.creator footer {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.header,
+.root {
+	justify-content: space-between;
+	align-items: flex-start;
+	padding-block-end: var(--semantic-dimension-space-padding-medium);
+	border-block-end: 1px solid var(--semantic-color-border-secondary);
+}
+
+.title {
+	margin: 0;
+	font-size: 1.75rem;
+	letter-spacing: -0.03em;
+}
+
+.intro,
+.keyboardHelp,
+.meta,
+.body,
+.empty {
+	color: var(--semantic-color-text-secondary);
+	font-size: 0.9375rem;
+	line-height: 1.45;
+}
+
+.intro,
+.keyboardHelp {
+	max-inline-size: 75ch;
+	margin: 0.35rem 0 0;
+}
+
+.toolbar,
+.creator,
+.overlayEditor {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+	padding: var(--semantic-dimension-space-padding-medium);
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-medium);
+}
+
+.searchRow {
+	align-items: flex-end;
+}
+
+.searchField,
+.creator label,
+.overlayEditor label {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: 0.25rem;
+	min-inline-size: 0;
+	font-size: 0.875rem;
+}
+
+.searchField input,
+.creator input,
+.creator textarea,
+.creator select,
+.overlayEditor select {
+	box-sizing: border-box;
+	inline-size: 100%;
+	padding: 0.5rem;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-primary);
+	color: var(--semantic-color-text-primary);
+	font: inherit;
+}
+
+.creator textarea {
+	min-block-size: 5rem;
+	resize: vertical;
+}
+
+.formGrid {
+	display: grid;
+	grid-template-columns: minmax(0, 2fr) minmax(8rem, 1fr);
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.breadcrumbs {
+	flex-wrap: wrap;
+	color: var(--semantic-color-text-secondary);
+	font-size: 0.875rem;
+}
+
+.breadcrumbs span:not(:last-child)::after {
+	content: " / ";
+}
+
+.root h2 {
+	margin: 0;
+	font-size: 1.25rem;
+}
+
+.meta,
+.body {
+	margin: 0.25rem 0 0;
+}
+
+.tree {
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.item {
+	min-inline-size: 0;
+}
+
+.row {
+	display: flex;
+	flex-direction: column;
+	gap: 0.35rem;
+	padding: 0.5rem;
+	border: 1px solid transparent;
+	border-radius: var(--semantic-dimension-radius-small);
+}
+
+.row:hover {
+	background: var(--semantic-color-background-fill-ghost-hover);
+}
+
+.row:focus,
+.row[aria-selected="true"] {
+	border-color: var(--semantic-color-border-information);
+	outline: 2px solid var(--semantic-color-border-information);
+	outline-offset: 1px;
+}
+
+.rowMain {
+	min-inline-size: 0;
+}
+
+.titleButton {
+	min-inline-size: 0;
+	padding: 0;
+	overflow: hidden;
+	border: 0;
+	background: transparent;
+	color: var(--semantic-color-text-primary);
+	font: inherit;
+	font-weight: 600;
+	text-align: start;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.kind,
+.meta {
+	color: var(--semantic-color-text-secondary);
+	font-size: 0.8125rem;
+}
+
+.spacer {
+	inline-size: 2rem;
+	flex: 0 0 2rem;
+}
+
+.rowActions {
+	flex-wrap: wrap;
+}
+
+.body {
+	max-inline-size: 80ch;
+	white-space: pre-wrap;
+}
+
+.overlays {
+	flex-wrap: wrap;
+}
+
+.overlay {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.25rem;
+	padding: 0.125rem 0.375rem;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-small);
+	color: var(--semantic-color-text-secondary);
+	font-size: 0.75rem;
+}
+
+.overlay button {
+	padding: 0;
+	border: 0;
+	background: transparent;
+	color: inherit;
+	cursor: pointer;
+}
+
+.overlayEditor {
+	margin-block-start: 0.5rem;
+	background: var(--semantic-color-background-fill-ghost-hover);
+}
+
+.overlayEditor label {
+	max-inline-size: 24rem;
+}
+
+.creator footer {
+	justify-content: flex-end;
+}
+
+.cycle {
+	color: var(--semantic-color-text-warning);
+	font-size: 0.75rem;
+}
+
+.empty {
+	margin: 0.5rem 0;
+}
+
+@media (max-width: 700px) {
+	.view {
+		padding: var(--semantic-dimension-space-padding-medium);
+	}
+
+	.searchRow,
+	.root,
+	.header {
+		align-items: stretch;
+		flex-direction: column;
+	}
+
+	.formGrid {
+		grid-template-columns: 1fr;
+	}
+
+	.rowActions {
+		align-items: flex-start;
+	}
+}
+
+.inlineLink {
+	display: inline;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	color: var(--semantic-color-text-information);
+	font: inherit;
+	text-decoration: underline;
+	text-underline-offset: 0.15em;
+	cursor: pointer;
+}
+
+.quickCapture {
+	border-color: var(--semantic-color-border-information);
+}
+
+.quickCapture textarea {
+	min-block-size: 4rem;
+}
+
+.quickCreate {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	padding: var(--semantic-dimension-space-padding-small);
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-small);
+}
+
+.associationPanel {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+	margin-block-start: 0.5rem;
+	padding: var(--semantic-dimension-space-padding-medium);
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-fill-ghost-hover);
+}
+
+.associationList {
+	display: flex;
+	flex-direction: column;
+	gap: 0.35rem;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.associationList li {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.35rem;
+	color: var(--semantic-color-text-secondary);
+	font-size: 0.875rem;
+}

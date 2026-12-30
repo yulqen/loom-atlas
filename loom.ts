@@ -18,16 +18,28 @@ import {
 import type { MachineFetch } from "@earendil-works/pi-roam/v1/environments";
 import type {
 	ArchiveBlock,
+	AssociateInlineArgs,
+	AssociationResult,
 	BlockQuery,
 	BlockSummary,
+	BlocksByIdsArgs,
 	CreateBlock,
+	CreateOutlineChildArgs,
 	EdgeSummary,
 	EditLink,
 	EventsResult,
 	FacetsResult,
 	HealthResult,
+	MoveOutlineChildArgs,
 	NeighborhoodResult,
 	NeighborSummary,
+	OutlineChildrenArgs,
+	OutlineChildrenResult,
+	OutlineChildSummary,
+	OutlineEdgeSummary,
+	OutlineMutationResult,
+	RemoveOutlineChildArgs,
+	ReorderOutlineChildrenArgs,
 	UpdateBlock,
 } from "./contract.ts";
 import { normalizeFilters } from "./filters.ts";
@@ -371,4 +383,227 @@ export async function writeLink(
 		);
 	}
 	return {};
+}
+
+const WireOutlineEdge = open(
+	obj({
+		id: str(),
+		fromId: str(),
+		toId: str(),
+		rel: str(),
+		note: str(),
+		position: opt(int({ min: 0 })),
+	}),
+);
+
+const WireOutlineChild = open(
+	obj({
+		block: WireBlock,
+		structuralEdge: WireOutlineEdge,
+		overlays: arr(WireOutlineEdge),
+		childRevision: int({ min: 0 }),
+		hasChildren: bool(),
+	}),
+);
+
+const WireOutlineChildrenResult = open(
+	obj({
+		parent: WireBlock,
+		parentRevision: int({ min: 0 }),
+		children: arr(WireOutlineChild),
+		nextCursor: opt(open(obj({ afterPosition: int({ min: 0 }), afterEdgeId: str() }))),
+	}),
+);
+
+const WireOutlineMutationResult = open(
+	obj({
+		structuralEdge: opt(WireOutlineEdge),
+		childRevision: opt(int({ min: 0 })),
+		parentRevision: opt(int({ min: 0 })),
+		fromParentRevision: opt(int({ min: 0 })),
+		toParentRevision: opt(int({ min: 0 })),
+	}),
+);
+
+function outlineEdgeOf(edge: Static<typeof WireOutlineEdge>): Static<typeof OutlineEdgeSummary> {
+	return {
+		id: edge.id,
+		fromId: edge.fromId,
+		toId: edge.toId,
+		rel: edge.rel,
+		note: edge.note,
+		...(edge.position === undefined ? {} : { position: edge.position }),
+	};
+}
+
+function outlineChildOf(child: Static<typeof WireOutlineChild>): Static<typeof OutlineChildSummary> {
+	return {
+		block: blockOf(child.block),
+		structuralEdge: outlineEdgeOf(child.structuralEdge),
+		overlays: child.overlays.map(outlineEdgeOf),
+		childRevision: child.childRevision,
+		hasChildren: child.hasChildren,
+	};
+}
+
+export async function loomOutlineChildren(
+	fetcher: MachineFetch,
+	input: Static<typeof OutlineChildrenArgs>,
+	signal?: AbortSignal,
+): Promise<Static<typeof OutlineChildrenResult>> {
+	const url = new URL(`/api/blocks/${encodeURIComponent(input.parentId)}/outline-children`, loomBase());
+	if (input.limit !== undefined) url.searchParams.set("limit", String(input.limit));
+	if (input.afterPosition !== undefined) url.searchParams.set("afterPosition", String(input.afterPosition));
+	if (input.afterEdgeId !== undefined) url.searchParams.set("afterEdgeId", input.afterEdgeId);
+	const wire = await readJson(await fetcher(url, { signal: requestSignal(signal) }), WireOutlineChildrenResult);
+	return {
+		parent: blockOf(wire.parent),
+		parentRevision: wire.parentRevision,
+		children: wire.children.map(outlineChildOf),
+		...(wire.nextCursor === undefined ? {} : { nextCursor: wire.nextCursor }),
+	};
+}
+
+function outlineMutationOf(wire: Static<typeof WireOutlineMutationResult>): Static<typeof OutlineMutationResult> {
+	return {
+		...(wire.structuralEdge === undefined ? {} : { structuralEdge: outlineEdgeOf(wire.structuralEdge) }),
+		...(wire.childRevision === undefined ? {} : { childRevision: wire.childRevision }),
+		...(wire.parentRevision === undefined ? {} : { parentRevision: wire.parentRevision }),
+		...(wire.fromParentRevision === undefined ? {} : { fromParentRevision: wire.fromParentRevision }),
+		...(wire.toParentRevision === undefined ? {} : { toParentRevision: wire.toParentRevision }),
+	};
+}
+
+async function postOutline(
+	fetcher: MachineFetch,
+	path: string,
+	payload: object,
+	signal?: AbortSignal,
+): Promise<Static<typeof OutlineMutationResult>> {
+	const response = await fetcher(new URL(path, loomBase()), {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify(payload),
+		signal: requestSignal(signal),
+	});
+	return outlineMutationOf(await readJson(response, WireOutlineMutationResult));
+}
+
+export async function loomBlocksByIds(
+	fetcher: MachineFetch,
+	input: Static<typeof BlocksByIdsArgs>,
+	signal?: AbortSignal,
+): Promise<Static<typeof BlockSummary>[]> {
+	const unique = [...new Set(input.ids)];
+	const results: (Static<typeof BlockSummary> | undefined)[] = [];
+	for (let index = 0; index < unique.length; index += 8) {
+		const batch = unique.slice(index, index + 8);
+		const loaded = await Promise.all(
+			batch.map(async (id) => {
+				const response = await fetcher(new URL(`/api/blocks/${encodeURIComponent(id)}`, loomBase()), {
+					signal: requestSignal(signal),
+				});
+				if (response.status === 404) return undefined;
+				const wire = await readJson(response, WireBlock);
+				return wire.archived ? undefined : blockOf(wire);
+			}),
+		);
+		results.push(...loaded);
+	}
+	return results.filter((block): block is Static<typeof BlockSummary> => block !== undefined);
+}
+
+export async function loomCreateOutlineChild(
+	fetcher: MachineFetch,
+	input: Static<typeof CreateOutlineChildArgs>,
+	signal?: AbortSignal,
+): Promise<Static<typeof OutlineMutationResult>> {
+	return postOutline(
+		fetcher,
+		`/api/blocks/${encodeURIComponent(input.parentId)}/outline-children`,
+		{
+			expectedParentRevision: input.expectedParentRevision,
+			placement: input.placement,
+			block: input.block,
+			...(input.space === undefined ? {} : { space: input.space }),
+			...(input.overlays === undefined ? {} : { overlays: input.overlays }),
+		},
+		signal,
+	);
+}
+
+export async function loomMoveOutlineChild(
+	fetcher: MachineFetch,
+	input: Static<typeof MoveOutlineChildArgs>,
+	signal?: AbortSignal,
+): Promise<Static<typeof OutlineMutationResult>> {
+	return postOutline(
+		fetcher,
+		"/api/outline/move",
+		{
+			structuralEdgeId: input.structuralEdgeId,
+			toParentId: input.toParentId,
+			expected: input.expected,
+			placement: input.placement,
+		},
+		signal,
+	);
+}
+
+export async function loomReorderOutlineChildren(
+	fetcher: MachineFetch,
+	input: Static<typeof ReorderOutlineChildrenArgs>,
+	signal?: AbortSignal,
+): Promise<Static<typeof OutlineMutationResult>> {
+	return postOutline(
+		fetcher,
+		"/api/outline/reorder",
+		{
+			parentId: input.parentId,
+			expectedParentRevision: input.expectedParentRevision,
+			orderedStructuralEdgeIds: input.orderedStructuralEdgeIds,
+		},
+		signal,
+	);
+}
+
+const WireAssociationResult = open(obj({ block: WireBlock, edge: WireOutlineEdge }));
+
+export async function loomAssociateInline(
+	fetcher: MachineFetch,
+	input: Static<typeof AssociateInlineArgs>,
+	signal?: AbortSignal,
+): Promise<Static<typeof AssociationResult>> {
+	const response = await fetcher(new URL("/api/outline/associate", loomBase()), {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({
+			blockId: input.blockId,
+			targetId: input.targetId,
+			rel: input.rel,
+			...(input.direction === undefined ? {} : { direction: input.direction }),
+			body: input.body,
+			expectedUpdatedAt: input.expectedUpdatedAt,
+		}),
+		signal: requestSignal(signal),
+	});
+	const wire = await readJson(response, WireAssociationResult);
+	return { block: blockOf(wire.block), edge: outlineEdgeOf(wire.edge) };
+}
+
+export async function loomRemoveOutlineChild(
+	fetcher: MachineFetch,
+	input: Static<typeof RemoveOutlineChildArgs>,
+	signal?: AbortSignal,
+): Promise<Static<typeof OutlineMutationResult>> {
+	return postOutline(
+		fetcher,
+		"/api/outline/remove",
+		{
+			structuralEdgeId: input.structuralEdgeId,
+			expectedChildRevision: input.expectedChildRevision,
+			expectedParentRevision: input.expectedParentRevision,
+		},
+		signal,
+	);
 }

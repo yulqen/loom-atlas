@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:http";
 import { afterEach, beforeEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context, type Static, until } from "@earendil-works/pi-roam/v1";
+import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import {
 	builtInPlugin,
 	type KindServer,
@@ -28,6 +29,41 @@ beforeEach(async () => {
 		response.setHeader("content-type", "application/json");
 		if (url.pathname === "/api/health") {
 			response.end(JSON.stringify({ ok: true, service: "loom", dbPath: "/test/loom.sqlite" }));
+			return;
+		}
+		if (url.pathname === "/api/blocks/blk_one" && request.method === "GET") {
+			response.end(JSON.stringify(block("blk_one", "thought", "One")));
+			return;
+		}
+		if (url.pathname === "/api/blocks/blk_one/outline-children" && request.method === "GET") {
+			response.end(
+				JSON.stringify({
+					parent: block("blk_one", "thought", "One"),
+					parentRevision: 3,
+					children: [],
+				}),
+			);
+			return;
+		}
+		if (url.pathname === "/api/blocks/blk_one/outline-children" && request.method === "POST") {
+			response.end(
+				JSON.stringify({
+					structuralEdge: {
+						id: "edg_new",
+						fromId: "blk_new",
+						toId: "blk_one",
+						rel: "child_of",
+						note: "",
+						position: 0,
+					},
+					childRevision: 1,
+					parentRevision: 4,
+				}),
+			);
+			return;
+		}
+		if (["/api/outline/move", "/api/outline/reorder", "/api/outline/remove"].includes(url.pathname)) {
+			response.end(JSON.stringify({ parentRevision: 4 }));
 			return;
 		}
 		if (url.pathname === "/api/blocks") {
@@ -138,7 +174,13 @@ it("refuses Loom reads when the caller has Read on the Atlas but no Use on its M
 		assert.equal(ref.createBlock, undefined);
 		assert.equal(ref.updateBlock, undefined);
 		assert.equal(ref.archiveBlock, undefined);
+		assert.ok(ref.outlineChildren !== undefined);
+		assert.equal(ref.createOutlineChild, undefined);
+		assert.equal(ref.moveOutlineChild, undefined);
+		assert.equal(ref.reorderOutlineChildren, undefined);
+		assert.equal(ref.removeOutlineChild, undefined);
 		await refused(ref.health!({}, ctx), "forbidden");
+		await refused(ref.outlineChildren!({ parentId: "blk_one" }, ctx), "forbidden");
 	});
 });
 
@@ -252,3 +294,81 @@ function viewInput(name: string): Static<typeof SavedViewInput> {
 function block(id: string, kind: string, title: string) {
 	return { id, kind, space: "general", title, body: `${title} body`, tags: [] };
 }
+
+it("exposes V9 outline reads and atomic edits through the configured Machine", async () => {
+	const ann = await k.person("Ann");
+	const outlineMachine = machine as MachineId;
+	const atlas = await k.thingIn(k.pi, "amp", { machine });
+	await k.holding(ann, k.pi, atlas, async (ref, ctx) => {
+		const resolved = await ref.blocksByIds!({ ids: ["blk_one", "blk_missing"] }, ctx);
+		assert.deepEqual(
+			resolved.map((block) => block.id),
+			["blk_one"],
+		);
+		const children = await ref.outlineChildren!({ parentId: "blk_one", afterPosition: -1 }, ctx);
+		assert.equal(children.parentRevision, 3);
+		assert.deepEqual(children.children, []);
+		const created = await ref.createOutlineChild!(
+			{
+				machine: outlineMachine,
+				parentId: "blk_one",
+				expectedParentRevision: 3,
+				placement: { position: "end" },
+				block: { kind: "thought", title: "New", body: "New" },
+			},
+			ctx,
+		);
+		assert.equal(created.structuralEdge?.position, 0);
+		assert.equal(created.parentRevision, 4);
+		assert.deepEqual(
+			await ref.moveOutlineChild!(
+				{
+					machine: outlineMachine,
+					structuralEdgeId: "edg_new",
+					toParentId: "blk_one",
+					expected: { childRevision: 1, fromParentRevision: 4, toParentRevision: 4 },
+					placement: { position: "start" },
+				},
+				ctx,
+			),
+			{ parentRevision: 4 },
+		);
+		assert.deepEqual(
+			await ref.reorderOutlineChildren!(
+				{
+					machine: outlineMachine,
+					parentId: "blk_one",
+					expectedParentRevision: 4,
+					orderedStructuralEdgeIds: ["edg_new"],
+				},
+				ctx,
+			),
+			{ parentRevision: 4 },
+		);
+		assert.deepEqual(
+			await ref.removeOutlineChild!(
+				{
+					machine: outlineMachine,
+					structuralEdgeId: "edg_new",
+					expectedChildRevision: 1,
+					expectedParentRevision: 4,
+				},
+				ctx,
+			),
+			{ parentRevision: 4 },
+		);
+		await refused(
+			ref.createOutlineChild!(
+				{
+					machine: "missing" as MachineId,
+					parentId: "blk_one",
+					expectedParentRevision: 4,
+					placement: { position: "end" },
+					block: { kind: "thought", title: "Wrong machine", body: "Wrong machine" },
+				},
+				ctx,
+			),
+			"invalid",
+		);
+	});
+});

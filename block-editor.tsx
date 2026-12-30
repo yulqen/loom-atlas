@@ -6,14 +6,13 @@ import { type AtlasKind, BLOCK_KINDS, type BlockSummary, type CreateBlock } from
 import { normalizeFilters } from "./filters.ts";
 import type { FocusMode } from "./focus-route.ts";
 import styles from "./focus-view.module.css";
-import type { FOCUS_READ } from "./focus-view.tsx";
 import { type LinkDraft, LinkEditor } from "./link-editor.tsx";
 import { BlockPicker, RELATION, RelationPicker, useRelations } from "./link-pickers.tsx";
 import { messages } from "./messages.ts";
 import { SpaceSelect, TagSelect, useFacets } from "./value-pickers.tsx";
 import { blockTitle, invalidTagOf, parseTags, titleForSave } from "./view-state.ts";
 
-export type Held = ThingViewProps<typeof AtlasKind, typeof FOCUS_READ, FocusMode>["held"];
+export type Held = ThingViewProps<typeof AtlasKind, readonly ["machine"], FocusMode>["held"];
 export type Block = Static<typeof BlockSummary>;
 type Link = { target: Block; rel: string; custom?: boolean };
 export type EditorMode = "create" | "edit" | "delete";

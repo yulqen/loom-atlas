@@ -37,7 +37,22 @@ import {
 	StoredMachine,
 } from "./contract.ts";
 import { filterNeighborhood, normalizeFilters } from "./filters.ts";
-import { loomBlocks, loomFacets, loomHealth, loomNeighborhood, loomRelations, writeBlock, writeLink } from "./loom.ts";
+import {
+	loomAssociateInline,
+	loomBlocks,
+	loomBlocksByIds,
+	loomCreateOutlineChild,
+	loomFacets,
+	loomHealth,
+	loomMoveOutlineChild,
+	loomNeighborhood,
+	loomOutlineChildren,
+	loomRelations,
+	loomRemoveOutlineChild,
+	loomReorderOutlineChildren,
+	writeBlock,
+	writeLink,
+} from "./loom.ts";
 import { loomPlugin } from "./plugin.ts";
 
 const AtlasMachine = loomPlugin.thingValue(AtlasKind, "machine", {
@@ -134,6 +149,28 @@ function serveAtlas(host: Parameters<typeof thingServer>[0]): void {
 				neighborhood: async ({ blockId, depth, filters }, ctx) => {
 					const result = await loomNeighborhood(await fetcher(ctx), blockId, depth ?? 1, ctx.abortSignal);
 					return filters === undefined ? result : filterNeighborhood(result, normalizeFilters(filters));
+				},
+				outlineChildren: async (input, ctx) => loomOutlineChildren(await fetcher(ctx), input, ctx.abortSignal),
+				blocksByIds: async (input, ctx) => loomBlocksByIds(await fetcher(ctx), input, ctx.abortSignal),
+				createOutlineChild: async (input, ctx) => {
+					if (input.machine !== machine()) throw invalid("args", "The Atlas Machine changed. Reload this Atlas.");
+					return loomCreateOutlineChild(await fetcher(ctx), input, ctx.abortSignal);
+				},
+				moveOutlineChild: async (input, ctx) => {
+					if (input.machine !== machine()) throw invalid("args", "The Atlas Machine changed. Reload this Atlas.");
+					return loomMoveOutlineChild(await fetcher(ctx), input, ctx.abortSignal);
+				},
+				reorderOutlineChildren: async (input, ctx) => {
+					if (input.machine !== machine()) throw invalid("args", "The Atlas Machine changed. Reload this Atlas.");
+					return loomReorderOutlineChildren(await fetcher(ctx), input, ctx.abortSignal);
+				},
+				removeOutlineChild: async (input, ctx) => {
+					if (input.machine !== machine()) throw invalid("args", "The Atlas Machine changed. Reload this Atlas.");
+					return loomRemoveOutlineChild(await fetcher(ctx), input, ctx.abortSignal);
+				},
+				associateInlineLink: async (input, ctx) => {
+					if (input.machine !== machine()) throw invalid("args", "The Atlas Machine changed. Reload this Atlas.");
+					return loomAssociateInline(await fetcher(ctx), input, ctx.abortSignal);
 				},
 				configure: async ({ machine: next }, ctx) => {
 					await checkCallerMachine(things, workspace, next, caller, ctx);

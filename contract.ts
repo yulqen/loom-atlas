@@ -13,8 +13,10 @@ import {
 	oneOf,
 	opt,
 	type Static,
+	map as schemaMap,
 	str,
 	union,
+	unknown,
 	viewer,
 } from "@earendil-works/pi-roam/v1";
 import { MachineId } from "@earendil-works/pi-roam/v1/environments";
@@ -132,6 +134,7 @@ export const EventsResult = obj({
 });
 
 export const AtlasView = loomPlugin.view("focus");
+export const AtlasOutlineView = loomPlugin.view("outline");
 export const AtlasInput = obj({ machine: MachineId });
 export type AtlasInput = Static<typeof AtlasInput>;
 const NeighborhoodArgsV1 = obj({
@@ -298,7 +301,190 @@ const AtlasKindV7 = AtlasKindV6.evolve((e) =>
 );
 
 /** Version 8 lets an edit move a block to another space. */
-export const AtlasKind = AtlasKindV7.evolve((e) => e.args("updateBlock", UpdateBlock));
+const AtlasKindV8 = AtlasKindV7.evolve((e) => e.args("updateBlock", UpdateBlock));
+
+export const OutlineEdgeSummary = obj({
+	id: str(),
+	fromId: str(),
+	toId: str(),
+	rel: str(),
+	note: str(),
+	position: opt(int({ min: 0 })),
+});
+
+export const OutlineChildSummary = obj({
+	block: BlockSummary,
+	structuralEdge: OutlineEdgeSummary,
+	overlays: arr(OutlineEdgeSummary),
+	childRevision: int({ min: 0 }),
+	hasChildren: bool(),
+});
+
+export const OutlineChildrenResult = obj({
+	parent: BlockSummary,
+	parentRevision: int({ min: 0 }),
+	children: arr(OutlineChildSummary),
+	nextCursor: opt(obj({ afterPosition: int({ min: 0 }), afterEdgeId: str({ min: 1, max: 200 }) })),
+});
+
+export const OutlinePlacement = obj({
+	position: opt(oneOf("start", "end")),
+	afterEdgeId: opt(str({ min: 1, max: 200 })),
+});
+
+export const OutlineOverlayInput = obj({
+	rel: str({ pattern: "^[a-z][a-z0-9_]{0,39}$" }),
+	direction: opt(oneOf("child_to_parent", "parent_to_child")),
+	note: opt(str()),
+});
+
+export const OutlineBlockInput = obj({
+	kind: oneOf(...BLOCK_KINDS),
+	title: opt(str()),
+	body: str(),
+	props: opt(schemaMap(unknown())),
+	tags: opt(AtlasTags),
+	sourceAgent: opt(str({ max: 100 })),
+	sourceThread: opt(str({ max: 200 })),
+	pinned: opt(bool()),
+});
+
+export const OutlineChildrenArgs = obj({
+	parentId: blockId,
+	limit: opt(int({ min: 1, max: 200 })),
+	afterPosition: opt(int({ min: -1 })),
+	afterEdgeId: opt(str({ min: 1, max: 200 })),
+});
+
+export const CreateOutlineChildArgs = obj({
+	machine: MachineId,
+	parentId: blockId,
+	expectedParentRevision: int({ min: 0 }),
+	placement: OutlinePlacement,
+	block: OutlineBlockInput,
+	space: opt(str({ max: 200 })),
+	overlays: opt(arr(OutlineOverlayInput, { max: 50 })),
+});
+
+export const MoveOutlineChildArgs = obj({
+	machine: MachineId,
+	structuralEdgeId: str({ min: 1, max: 200 }),
+	toParentId: blockId,
+	expected: obj({
+		childRevision: int({ min: 0 }),
+		fromParentRevision: int({ min: 0 }),
+		toParentRevision: int({ min: 0 }),
+	}),
+	placement: OutlinePlacement,
+});
+
+export const ReorderOutlineChildrenArgs = obj({
+	machine: MachineId,
+	parentId: blockId,
+	expectedParentRevision: int({ min: 0 }),
+	orderedStructuralEdgeIds: arr(str({ min: 1, max: 200 }), { max: 200 }),
+});
+
+export const RemoveOutlineChildArgs = obj({
+	machine: MachineId,
+	structuralEdgeId: str({ min: 1, max: 200 }),
+	expectedChildRevision: int({ min: 0 }),
+	expectedParentRevision: int({ min: 0 }),
+});
+
+export const OutlineMutationResult = obj({
+	structuralEdge: opt(OutlineEdgeSummary),
+	childRevision: opt(int({ min: 0 })),
+	parentRevision: opt(int({ min: 0 })),
+	fromParentRevision: opt(int({ min: 0 })),
+	toParentRevision: opt(int({ min: 0 })),
+});
+
+export const AssociateInlineArgs = obj({
+	machine: MachineId,
+	blockId: blockId,
+	targetId: blockId,
+	rel: str({ pattern: "^[a-z][a-z0-9_]{0,39}$" }),
+	direction: opt(oneOf("outgoing", "incoming")),
+	body: str(),
+	expectedUpdatedAt: int({ min: 0 }),
+});
+
+export const AssociationResult = obj({
+	block: BlockSummary,
+	edge: OutlineEdgeSummary,
+});
+
+export const BlocksByIdsArgs = obj({
+	ids: arr(blockId, { max: 200 }),
+});
+
+/** Version 9 adds lazy outline reads and atomic structural mutations without changing V1–V8 results. */
+const AtlasKindV9 = AtlasKindV8.evolve((e) =>
+	e
+		.addMethod("outlineChildren", OutlineChildrenArgs, OutlineChildrenResult)
+		.addMethod("createOutlineChild", CreateOutlineChildArgs, OutlineMutationResult)
+		.addMethod("moveOutlineChild", MoveOutlineChildArgs, OutlineMutationResult)
+		.addMethod("reorderOutlineChildren", ReorderOutlineChildrenArgs, OutlineMutationResult)
+		.addMethod("removeOutlineChild", RemoveOutlineChildArgs, OutlineMutationResult)
+		.changeTick("read", {
+			gives: ["machine", "health", "search", "neighborhood", "savedViews", "relations", "facets", "outlineChildren"],
+		})
+		.changeTick("edit", {
+			gives: [
+				"read",
+				"configure",
+				"saveView",
+				"deleteView",
+				"createBlock",
+				"updateBlock",
+				"archiveBlock",
+				"editLink",
+				"createOutlineChild",
+				"moveOutlineChild",
+				"reorderOutlineChildren",
+				"removeOutlineChild",
+			],
+		}),
+);
+
+/** Version 10 adds atomic body-plus-association writes for existing blocks. */
+const AtlasKindV10 = AtlasKindV9.evolve((e) =>
+	e.addMethod("associateInlineLink", AssociateInlineArgs, AssociationResult).changeTick("edit", {
+		gives: [
+			"read",
+			"configure",
+			"saveView",
+			"deleteView",
+			"createBlock",
+			"updateBlock",
+			"archiveBlock",
+			"editLink",
+			"createOutlineChild",
+			"moveOutlineChild",
+			"reorderOutlineChildren",
+			"removeOutlineChild",
+			"associateInlineLink",
+		],
+	}),
+);
+
+/** Version 11 resolves current titles for inline-link targets without widening V10 mutation shapes. */
+export const AtlasKind = AtlasKindV10.evolve((e) =>
+	e.addMethod("blocksByIds", BlocksByIdsArgs, arr(BlockSummary)).changeTick("read", {
+		gives: [
+			"machine",
+			"health",
+			"search",
+			"neighborhood",
+			"savedViews",
+			"relations",
+			"facets",
+			"outlineChildren",
+			"blocksByIds",
+		],
+	}),
+);
 
 export type AtlasId = IdOf<typeof AtlasKind>;
 export const AtlasId = str<AtlasId>();
