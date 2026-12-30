@@ -305,13 +305,14 @@ export async function writeBlock(
 		}
 		if ("archived" in input) payload = { archived: input.archived };
 		else {
-			const { title, body, kind, status } = input;
+			const { title, body, kind, status, space } = input;
 			const tags = normalizeFilters(input).tags;
 			payload = {
 				title,
 				body,
 				// Loom revalidates the status whenever `kind` is sent, which refuses older words such as "resolved".
 				...(kind === before.kind ? {} : { kind }),
+				...(space === undefined || space.trim() === before.space ? {} : { space }),
 				...(kind === "question" && status !== undefined && status !== statusOf(before)
 					? { propsPatch: { status } }
 					: {}),

@@ -347,6 +347,13 @@ async function toggleTag(page: ComponentPage, tag: string): Promise<void> {
 	await page.user.click(await page.screen.findByRole("checkbox", { name: tag }));
 }
 
+async function addTags(page: ComponentPage, text: string): Promise<void> {
+	const details = document.querySelector<HTMLDetailsElement>("dialog details")!;
+	if (!details.open) await page.user.click(details.querySelector("summary")!);
+	await page.user.type(details.querySelector('input[type="search"]')!, text);
+	await page.user.keyboard("{Enter}");
+}
+
 async function setDepth(page: ComponentPage, depth: 1 | 2): Promise<void> {
 	const select = (await page.screen.findByRole("combobox", { name: "Depth" })) as HTMLSelectElement;
 	select.focus();
@@ -377,7 +384,7 @@ it("creates a linked block, edits its contents, and archives and restores it", a
 	const click = async (name: string) => page.user.click(await page.screen.findByRole("button", { name }));
 	await click("New block");
 	await page.user.type(await page.screen.findByRole("textbox", { name: "Title" }), "New idea");
-	await page.user.type(document.querySelector('dialog input[placeholder="ideas, research"]')!, "#Foo, bar");
+	await addTags(page, "#Foo, bar");
 	await page.user.type(await page.screen.findByRole("searchbox"), "Two");
 	await page.user.click(await page.screen.findByRole("button", { name: /Two.*entity/ }));
 	const pickers = document.querySelectorAll<HTMLSelectElement>('dialog select[aria-label="Relationship"]');
@@ -413,9 +420,9 @@ it("creates a linked block, edits its contents, and archives and restores it", a
 	await page.user.clear(title);
 	await page.user.type(title, "Revised");
 	await page.user.type(await page.screen.findByRole("textbox", { name: "Content" }), "Text here");
-	const tags = document.querySelector('dialog input[placeholder="ideas, research"]')!;
-	await page.user.clear(tags);
-	await page.user.type(tags, "foo, news");
+	await page.user.click(document.querySelector("dialog summary")!);
+	await page.user.click(await page.screen.findByRole("checkbox", { name: "bar" }));
+	await addTags(page, "news");
 	document.querySelector<HTMLSelectElement>("dialog select")!.focus();
 	await page.user.keyboard("{ArrowDown}");
 	await click("Save changes");

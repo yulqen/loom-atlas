@@ -2,13 +2,14 @@
 // accessible; all Loom reads and saved-view writes remain actions on the held Atlas in FocusScreen.
 import { Button, Input, Text } from "@earendil-works/elanor-react";
 import type { Static } from "@earendil-works/pi-roam/v1";
-import { ErrorLine, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
-import { useEffect, useState } from "react";
+import { ErrorLine, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { useState } from "react";
 import type { Held } from "./block-editor.tsx";
 import { BLOCK_KINDS, type SavedView, type SavedViewId, type SavedViewsState } from "./contract.ts";
 import styles from "./focus-view.module.css";
 import { useRelations } from "./link-pickers.tsx";
 import { messages } from "./messages.ts";
+import { TagSelect, useFacets } from "./value-pickers.tsx";
 import { clearFilters, type ExplorerDraft, parseTags } from "./view-state.ts";
 
 export function FilterControls({
@@ -27,21 +28,8 @@ export function FilterControls({
 	const { t } = useMessages(messages);
 	// What Loom holds, read again whenever the person comes back to the filters.
 	const [visit, setVisit] = useState(0);
-	const [facets, setFacets] = useState<{ spaces: string[]; tags: string[] }>();
 	const { relations } = useRelations(held, visit);
-	const { overlap, error } = useAction(held);
-	const readFacets = held.can.read?.facets;
-	// biome-ignore lint/correctness/useExhaustiveDependencies: a new visit reads again
-	useEffect(() => {
-		if (!readFacets) return;
-		let active = true;
-		void overlap((ctx) => readFacets({}, ctx)).then((result) => {
-			if (active && result.kind === "done") setFacets(result.value);
-		});
-		return () => {
-			active = false;
-		};
-	}, [overlap, readFacets, visit]);
+	const { facets, error } = useFacets(held, visit);
 	return (
 		<form
 			className={styles.filters}
@@ -105,6 +93,7 @@ export function FilterControls({
 				<TagSelect
 					selected={parseTags(draft.tagsText)}
 					options={facets?.tags}
+					help={t("allTagsMatch")}
 					onChange={(tags) => onChange({ ...draft, tagsText: tags.join(", ") })}
 				/>
 				<FilterSelect
@@ -158,75 +147,6 @@ function FilterSelect({
 				))}
 			</select>
 		</label>
-	);
-}
-
-/** Loom has hundreds of tags: a disclosure with its own search, and a checkbox for each. */
-function TagSelect({
-	selected,
-	options = [],
-	onChange,
-}: {
-	readonly selected: readonly string[];
-	readonly options: readonly string[] | undefined;
-	readonly onChange: (tags: string[]) => void;
-}) {
-	const { t } = useMessages(messages);
-	const [find, setFind] = useState("");
-	const needle = find.trim().toLowerCase();
-	// Selected tags lead, so they can be seen and unticked.
-	const shown = [...selected, ...options.filter((tag) => !selected.includes(tag) && tag.includes(needle))];
-	return (
-		<div className={styles.filterField}>
-			<span>{t("tags")}</span>
-			<details
-				className={styles.tagSelect}
-				onBlur={(event) => {
-					if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
-				}}
-				onKeyDown={(event) => {
-					if (event.key !== "Escape") return;
-					event.currentTarget.open = false;
-					event.currentTarget.querySelector("summary")?.focus();
-				}}
-			>
-				<summary>{selected.length ? selected.join(", ") : t("anyTags")}</summary>
-				<div className={styles.tagMenu}>
-					<input
-						type="search"
-						aria-label={t("findTag")}
-						placeholder={t("findTag")}
-						value={find}
-						onChange={(event) => setFind(event.currentTarget.value)}
-						onKeyDown={(event) => {
-							if (event.key === "Enter") event.preventDefault();
-						}}
-					/>
-					<small>{t("allTagsMatch")}</small>
-					<ul>
-						{shown.map((tag) => (
-							<li key={tag}>
-								<label className={styles.tagOption}>
-									<input
-										type="checkbox"
-										checked={selected.includes(tag)}
-										disabled={!selected.includes(tag) && selected.length >= 20}
-										onChange={(event) =>
-											onChange(
-												event.currentTarget.checked
-													? [...selected, tag]
-													: selected.filter((other) => other !== tag),
-											)
-										}
-									/>
-									{tag}
-								</label>
-							</li>
-						))}
-					</ul>
-				</div>
-			</details>
-		</div>
 	);
 }
 

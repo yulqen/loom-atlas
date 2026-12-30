@@ -326,3 +326,25 @@ it("reads a question’s status, filters by it, and patches it without resending
 	await writeBlock(fetcher, { ...update, status: "open" });
 	assert.deepEqual(patch, { title: "Q", body: "", propsPatch: { status: "open" }, addTags: [], removeTags: [] });
 });
+
+it("moves a block only when its space changes", async () => {
+	const wire = { id: "blk_a", kind: "thought", space: "work", title: "A", body: "", tags: [], updatedAt: 5 };
+	let patch: unknown;
+	const fetcher: MachineFetch = async (_input, init) => {
+		if (init?.method === "PATCH") patch = JSON.parse(String(init.body));
+		return Response.json(wire);
+	};
+	const update = {
+		machine: "machine" as MachineId,
+		blockId: "blk_a",
+		expectedUpdatedAt: 5,
+		title: "A",
+		body: "",
+		kind: "thought" as const,
+		tags: [],
+	};
+	await writeBlock(fetcher, { ...update, space: "work" });
+	assert.deepEqual(patch, { title: "A", body: "", addTags: [], removeTags: [] });
+	await writeBlock(fetcher, { ...update, space: "health" });
+	assert.deepEqual(patch, { title: "A", body: "", space: "health", addTags: [], removeTags: [] });
+});

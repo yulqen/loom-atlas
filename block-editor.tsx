@@ -10,7 +10,8 @@ import type { FOCUS_READ } from "./focus-view.tsx";
 import { type LinkDraft, LinkEditor } from "./link-editor.tsx";
 import { BlockPicker, RELATION, RelationPicker, useRelations } from "./link-pickers.tsx";
 import { messages } from "./messages.ts";
-import { blockTitle, invalidTagOf, titleForSave } from "./view-state.ts";
+import { SpaceSelect, TagSelect, useFacets } from "./value-pickers.tsx";
+import { blockTitle, invalidTagOf, parseTags, titleForSave } from "./view-state.ts";
 
 export type Held = ThingViewProps<typeof AtlasKind, typeof FOCUS_READ, FocusMode>["held"];
 export type Block = Static<typeof BlockSummary>;
@@ -50,6 +51,7 @@ export function BlockEditor({
 	const [body, setBody] = useState(original?.body ?? "");
 	const [kind, setKind] = useState(original?.kind ?? "thought");
 	const [space, setSpace] = useState(focus?.space ?? (defaultSpace.trim() || "general"));
+	const { facets, error: facetsError } = useFacets(held);
 	const [tagsText, setTags] = useState(original?.tags.join(", ") ?? "");
 	const [links, setLinks] = useState<Link[]>(() => (creating && focus ? [{ target: focus, rel: "related_to" }] : []));
 	const [status, setStatus] = useState(original?.status);
@@ -60,6 +62,7 @@ export function BlockEditor({
 			next.title === base.title &&
 			next.body === base.body &&
 			next.kind === base.kind &&
+			next.space === base.space &&
 			next.tags.join() === base.tags.join();
 		if (!same) return;
 		if (status === base.status) setStatus(next.status);
@@ -76,7 +79,7 @@ export function BlockEditor({
 					? t("invalidRelation")
 					: undefined;
 	const label = creating ? t("newBlock") : deleting ? t("deleteBlock") : t("editBlock");
-	const disabled = action.pending || (!deleting && (!!error || (!title.trim() && !body.trim())));
+	const disabled = action.pending || (!deleting && (!!error || !space.trim() || (!title.trim() && !body.trim())));
 	useEffect(() => {
 		const node = dialog.current!;
 		node.showModal();
@@ -98,7 +101,10 @@ export function BlockEditor({
 			const existing = { machine, blockId: original.id, expectedUpdatedAt: original.updatedAt };
 			return deleting
 				? edit.archiveBlock({ ...existing, archived: true }, ctx)
-				: edit.updateBlock({ ...content, ...existing, ...(kind === "question" && status ? { status } : {}) }, ctx);
+				: edit.updateBlock(
+						{ ...content, ...existing, space, ...(kind === "question" && status ? { status } : {}) },
+						ctx,
+					);
 		});
 		if (result.kind === "done") onDone(result.value);
 	};
@@ -165,20 +171,13 @@ export function BlockEditor({
 										</select>
 									</label>
 								) : null}
-								{creating ? (
-									<label>
-										{t("space")}
-										<input maxLength={200} value={space} onChange={(event) => setSpace(event.target.value)} />
-									</label>
-								) : null}
-								<label>
-									{t("tags")}
-									<input
-										value={tagsText}
-										onChange={(event) => setTags(event.target.value)}
-										placeholder={t("tagExample")}
-									/>
-								</label>
+								<SpaceSelect value={space} options={facets?.spaces} onChange={setSpace} />
+								<TagSelect
+									selected={parseTags(tagsText)}
+									options={facets?.tags}
+									allowNew
+									onChange={(next) => setTags(next.join(", "))}
+								/>
 							</div>
 							<label>
 								{t("content")}
@@ -196,7 +195,7 @@ export function BlockEditor({
 							) : null}
 						</fieldset>
 					)}
-					<ErrorLine text={deleting ? action.error : (error ?? action.error)} />
+					<ErrorLine text={deleting ? action.error : (error ?? action.error ?? facetsError)} />
 					<footer>
 						<Button type="button" hierarchy="tertiary" disabled={action.pending} onClick={onClose}>
 							{t("cancel")}

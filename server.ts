@@ -98,6 +98,8 @@ function serveAtlas(host: Parameters<typeof thingServer>[0]): void {
 			3: { methods: olderMethods },
 			4: { methods: olderMethods },
 			5: { methods: olderMethods },
+			6: { methods: { updateBlock: { args: <T>(old: T) => old } } },
+			7: { methods: { updateBlock: { args: <T>(old: T) => old } } },
 		},
 		implement: ({ thing, workspace, caller, self }) => {
 			const stored = AtlasMachine.at(self, thing);

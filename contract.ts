@@ -242,7 +242,9 @@ export const CreateBlock = obj({
 const existing = { machine: MachineId, blockId, expectedUpdatedAt: int({ min: 0 }) };
 const UpdateBlockV3 = obj({ ...content, ...existing });
 /** `status` opens or closes a question; left out, it stays as it is. */
-export const UpdateBlock = obj({ ...content, ...existing, status: opt(questionStatus) });
+const UpdateBlockV6 = obj({ ...content, ...existing, status: opt(questionStatus) });
+/** `space` moves the block; left out, it stays where it is. */
+export const UpdateBlock = obj({ ...content, ...existing, status: opt(questionStatus), space: opt(str({ max: 200 })) });
 export const ArchiveBlock = obj({ ...existing, archived: bool() });
 const AtlasKindV3 = AtlasKindV2.evolve((e) =>
 	e
@@ -281,7 +283,7 @@ const AtlasKindV6 = AtlasKindV5.evolve((e) =>
 		.result("search", arr(BlockSummary))
 		.result("neighborhood", NeighborhoodResult)
 		.result("createBlock", BlockSummary)
-		.args("updateBlock", UpdateBlock)
+		.args("updateBlock", UpdateBlockV6)
 		.result("updateBlock", BlockSummary)
 		.result("archiveBlock", BlockSummary),
 );
@@ -289,11 +291,14 @@ const AtlasKindV6 = AtlasKindV5.evolve((e) =>
 export const FacetsResult = obj({ spaces: arr(str()), tags: arr(str()) });
 
 /** Version 7 lists the spaces and tags in Loom, for the filters to offer. */
-export const AtlasKind = AtlasKindV6.evolve((e) =>
+const AtlasKindV7 = AtlasKindV6.evolve((e) =>
 	e.addMethod("facets", obj({}), FacetsResult).changeTick("read", {
 		gives: ["machine", "health", "search", "neighborhood", "savedViews", "relations", "facets"],
 	}),
 );
+
+/** Version 8 lets an edit move a block to another space. */
+export const AtlasKind = AtlasKindV7.evolve((e) => e.args("updateBlock", UpdateBlock));
 
 export type AtlasId = IdOf<typeof AtlasKind>;
 export const AtlasId = str<AtlasId>();

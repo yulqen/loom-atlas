@@ -453,6 +453,16 @@
 	padding-block: 0.2rem;
 }
 
+.addTag {
+	padding: 0.4rem;
+	border: 1px dashed var(--semantic-color-border-information);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+
 .filterHelp,
 .notice {
 	display: block;
@@ -777,4 +787,16 @@
 	border-radius: var(--semantic-dimension-radius-medium);
 	background: var(--semantic-color-background-canvas);
 	border: 1px solid var(--semantic-color-border-secondary);
+}
+
+/* The pickers inside the block dialog: its full-width, stacked fields don't suit checkboxes, and a floating menu
+ * would be clipped by the dialog's scrolling. */
+.editor .tagOption {
+	flex-direction: row;
+}
+.editor .tagOption input {
+	width: auto;
+}
+.editor .tagMenu {
+	position: static;
 }

@@ -34,7 +34,8 @@ Atlas creates the new one, keeping the note, and then deletes the old one.
 ## Filters
 
 Space, kind, tags and relationship are picked from what Loom holds. Tags take several (all must match) from a
-searchable list.
+searchable list. The New and Edit dialogs pick space and tags the same way, and also take new ones; choosing another
+space in Edit moves the block.
 
 ## Questions
 

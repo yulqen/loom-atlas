@@ -3,6 +3,8 @@
 ### Added
 
 - The canvas says how many links filters or the four-per-side limit are hiding, above the graph.
+- Atlas v8: pick space and tags from lists in the New and Edit dialogs, or add new ones; Edit can move a block to
+  another space.
 - Atlas v7: pick the space, kind, tags and relationship filters from lists instead of typing them.
 - Atlas v6: show, filter and set whether a question is open or answered; suggest the `answers` relationship.
 - Atlas v5: add links between existing blocks, and change, reverse or remove links, on the canvas or in a block’s Edit dialog.

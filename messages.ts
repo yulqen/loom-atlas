@@ -17,7 +17,6 @@ export const messages = loomPlugin.messages({
 		blockTitle: "Title",
 		optionalTitle: "Optional if you add content",
 		content: "Content",
-		tagExample: "ideas, research",
 		tooManyTags: "Use up to 20 tags.",
 		invalidRelation: "Relationships start with a letter and use letters, numbers or underscores (40 characters max).",
 		deleteExplanation:
@@ -36,6 +35,10 @@ export const messages = loomPlugin.messages({
 		noLinks: "No links yet.",
 		thisBlock: "This block",
 		anyKind: "Any kind",
+		newSpace: "New space…",
+		noTags: "No tags",
+		newSpaceName: "New space name",
+		addTag: (tag: string) => `Add “${tag}”`,
 		filteredOut: (count: number) =>
 			count === 1 ? "1 link hidden by your filters." : `${count} links hidden by your filters.`,
 		showFiltered: "Clear filters and show",
