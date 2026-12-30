@@ -2,30 +2,54 @@
 // accessible; all Loom reads and saved-view writes remain actions on the held Atlas in FocusScreen.
 import { Button, Input, Text } from "@earendil-works/elanor-react";
 import type { Static } from "@earendil-works/pi-roam/v1";
-import { useMessages } from "@earendil-works/pi-roam/v1/web";
-import { useId, useState } from "react";
-import type { SavedView, SavedViewId, SavedViewsState } from "./contract.ts";
+import { ErrorLine, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { useEffect, useState } from "react";
+import type { Held } from "./block-editor.tsx";
+import { BLOCK_KINDS, type SavedView, type SavedViewId, type SavedViewsState } from "./contract.ts";
 import styles from "./focus-view.module.css";
+import { useRelations } from "./link-pickers.tsx";
 import { messages } from "./messages.ts";
-import { clearFilters, type ExplorerDraft } from "./view-state.ts";
+import { clearFilters, type ExplorerDraft, parseTags } from "./view-state.ts";
 
 export function FilterControls({
+	held,
 	draft,
 	pending,
 	onChange,
 	onSearch,
 }: {
+	readonly held: Held;
 	readonly draft: ExplorerDraft;
 	readonly pending: boolean;
 	readonly onChange: (draft: ExplorerDraft) => void;
 	readonly onSearch: () => void;
 }) {
 	const { t } = useMessages(messages);
+	// What Loom holds, read again whenever the person comes back to the filters.
+	const [visit, setVisit] = useState(0);
+	const [facets, setFacets] = useState<{ spaces: string[]; tags: string[] }>();
+	const { relations } = useRelations(held, visit);
+	const { overlap, error } = useAction(held);
+	const readFacets = held.can.read?.facets;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a new visit reads again
+	useEffect(() => {
+		if (!readFacets) return;
+		let active = true;
+		void overlap((ctx) => readFacets({}, ctx)).then((result) => {
+			if (active && result.kind === "done") setFacets(result.value);
+		});
+		return () => {
+			active = false;
+		};
+	}, [overlap, readFacets, visit]);
 	return (
 		<form
 			className={styles.filters}
 			aria-label={t("filters")}
 			data-atlas-filters
+			onFocus={(event) => {
+				if (!event.currentTarget.contains(event.relatedTarget)) setVisit((value) => value + 1);
+			}}
 			onSubmit={(event) => {
 				event.preventDefault();
 				onSearch();
@@ -48,12 +72,20 @@ export function FilterControls({
 				</Button>
 			</div>
 			<div className={styles.filterGrid}>
-				<FilterField label={t("space")} value={draft.space} placeholder={t("spacePlaceholder")}>
-					{(value) => onChange({ ...draft, space: value })}
-				</FilterField>
-				<FilterField label={t("kind")} value={draft.kind} placeholder={t("kindPlaceholder")}>
-					{(value) => onChange({ ...draft, kind: value })}
-				</FilterField>
+				<FilterSelect
+					label={t("space")}
+					any={t("anySpace")}
+					value={draft.space}
+					options={facets?.spaces}
+					onChange={(space) => onChange({ ...draft, space })}
+				/>
+				<FilterSelect
+					label={t("kind")}
+					any={t("anyKind")}
+					value={draft.kind}
+					options={BLOCK_KINDS}
+					onChange={(kind) => onChange({ ...draft, kind })}
+				/>
 				{draft.kind.trim() === "question" ? (
 					<label className={styles.filterField}>
 						<span>{t("questionStatus")}</span>
@@ -70,12 +102,18 @@ export function FilterControls({
 						</select>
 					</label>
 				) : null}
-				<FilterField label={t("tags")} value={draft.tagsText} placeholder={t("tagsPlaceholder")}>
-					{(value) => onChange({ ...draft, tagsText: value })}
-				</FilterField>
-				<FilterField label={t("relation")} value={draft.relation} placeholder={t("relationPlaceholder")}>
-					{(value) => onChange({ ...draft, relation: value })}
-				</FilterField>
+				<TagSelect
+					selected={parseTags(draft.tagsText)}
+					options={facets?.tags}
+					onChange={(tags) => onChange({ ...draft, tagsText: tags.join(", ") })}
+				/>
+				<FilterSelect
+					label={t("relation")}
+					any={t("anyRelation")}
+					value={draft.relation}
+					options={relations}
+					onChange={(relation) => onChange({ ...draft, relation })}
+				/>
 				<label className={styles.filterField}>
 					<span>{t("depth")}</span>
 					<select
@@ -90,34 +128,105 @@ export function FilterControls({
 				</label>
 			</div>
 			<p className={styles.filterHelp}>{t("filterHelp")}</p>
+			<ErrorLine text={error} />
 		</form>
 	);
 }
 
-function FilterField({
+function FilterSelect({
 	label,
+	any,
 	value,
-	placeholder,
-	children,
+	options = [],
+	onChange,
 }: {
 	readonly label: string;
+	readonly any: string;
 	readonly value: string;
-	readonly placeholder: string;
-	readonly children: (value: string) => void;
+	readonly options: readonly string[] | undefined;
+	readonly onChange: (value: string) => void;
 }) {
-	const id = useId();
 	return (
-		<label className={styles.filterField} htmlFor={id}>
+		<label className={styles.filterField}>
 			<span>{label}</span>
-			<Input
-				id={id}
-				enterKeyHint="search"
-				aria-label={label}
-				value={value}
-				placeholder={placeholder}
-				onChange={(event) => children(event.currentTarget.value)}
-			/>
+			<select aria-label={label} value={value} onChange={(event) => onChange(event.currentTarget.value)}>
+				<option value="">{any}</option>
+				{/* A saved view's choice stays listed while Loom's are loading, or once Loom no longer has it. */}
+				{value && !options.includes(value) ? <option>{value}</option> : null}
+				{options.map((option) => (
+					<option key={option}>{option}</option>
+				))}
+			</select>
 		</label>
+	);
+}
+
+/** Loom has hundreds of tags: a disclosure with its own search, and a checkbox for each. */
+function TagSelect({
+	selected,
+	options = [],
+	onChange,
+}: {
+	readonly selected: readonly string[];
+	readonly options: readonly string[] | undefined;
+	readonly onChange: (tags: string[]) => void;
+}) {
+	const { t } = useMessages(messages);
+	const [find, setFind] = useState("");
+	const needle = find.trim().toLowerCase();
+	// Selected tags lead, so they can be seen and unticked.
+	const shown = [...selected, ...options.filter((tag) => !selected.includes(tag) && tag.includes(needle))];
+	return (
+		<div className={styles.filterField}>
+			<span>{t("tags")}</span>
+			<details
+				className={styles.tagSelect}
+				onBlur={(event) => {
+					if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+				}}
+				onKeyDown={(event) => {
+					if (event.key !== "Escape") return;
+					event.currentTarget.open = false;
+					event.currentTarget.querySelector("summary")?.focus();
+				}}
+			>
+				<summary>{selected.length ? selected.join(", ") : t("anyTags")}</summary>
+				<div className={styles.tagMenu}>
+					<input
+						type="search"
+						aria-label={t("findTag")}
+						placeholder={t("findTag")}
+						value={find}
+						onChange={(event) => setFind(event.currentTarget.value)}
+						onKeyDown={(event) => {
+							if (event.key === "Enter") event.preventDefault();
+						}}
+					/>
+					<small>{t("allTagsMatch")}</small>
+					<ul>
+						{shown.map((tag) => (
+							<li key={tag}>
+								<label className={styles.tagOption}>
+									<input
+										type="checkbox"
+										checked={selected.includes(tag)}
+										disabled={!selected.includes(tag) && selected.length >= 20}
+										onChange={(event) =>
+											onChange(
+												event.currentTarget.checked
+													? [...selected, tag]
+													: selected.filter((other) => other !== tag),
+											)
+										}
+									/>
+									{tag}
+								</label>
+							</li>
+						))}
+					</ul>
+				</div>
+			</details>
+		</div>
 	);
 }
 

@@ -339,6 +339,13 @@
 	color: var(--semantic-color-text-secondary);
 }
 
+.hiddenLinks {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5rem;
+}
+
 .mobileFocus {
 	display: none;
 }
@@ -390,6 +397,60 @@
 	background: var(--semantic-color-background-canvas);
 	color: var(--semantic-color-text-primary);
 	font: inherit;
+}
+
+.tagSelect {
+	position: relative;
+}
+
+.tagSelect summary {
+	box-sizing: border-box;
+	min-block-size: 2.5rem;
+	padding: 0.5rem;
+	overflow: hidden;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-canvas);
+	color: var(--semantic-color-text-primary);
+	font: inherit;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.tagMenu {
+	position: absolute;
+	z-index: 2;
+	inset-inline: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 0.35rem;
+	margin-block-start: 0.25rem;
+	padding: 0.5rem;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-canvas);
+	color: var(--semantic-color-text-primary);
+}
+
+.tagMenu input[type="search"] {
+	padding: 0.5rem;
+	font: inherit;
+}
+
+.tagMenu ul {
+	max-block-size: 14rem;
+	margin: 0;
+	padding: 0;
+	overflow: auto;
+	list-style: none;
+}
+
+.tagOption {
+	display: flex;
+	align-items: center;
+	gap: 0.4rem;
+	padding-block: 0.2rem;
 }
 
 .filterHelp,

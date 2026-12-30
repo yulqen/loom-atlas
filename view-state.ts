@@ -84,7 +84,7 @@ export function invalidTagOf(text: string): string | undefined {
 	return undefined;
 }
 
-function parseTags(text: string): string[] {
+export function parseTags(text: string): string[] {
 	return [
 		...new Set(
 			text

@@ -37,7 +37,7 @@ import {
 	StoredMachine,
 } from "./contract.ts";
 import { filterNeighborhood, normalizeFilters } from "./filters.ts";
-import { loomBlocks, loomHealth, loomNeighborhood, loomRelations, writeBlock, writeLink } from "./loom.ts";
+import { loomBlocks, loomFacets, loomHealth, loomNeighborhood, loomRelations, writeBlock, writeLink } from "./loom.ts";
 import { loomPlugin } from "./plugin.ts";
 
 const AtlasMachine = loomPlugin.thingValue(AtlasKind, "machine", {
@@ -126,6 +126,7 @@ function serveAtlas(host: Parameters<typeof thingServer>[0]): void {
 				machine: () => stored.value,
 				savedViews: () => saved.value,
 				relations: async (_args, ctx) => loomRelations(await fetcher(ctx), ctx.abortSignal),
+				facets: async (_args, ctx) => loomFacets(await fetcher(ctx), ctx.abortSignal),
 				health: async (_args, ctx) => loomHealth(await fetcher(ctx), ctx.abortSignal),
 				search: async (query, ctx) => loomBlocks(await fetcher(ctx), query, ctx.abortSignal),
 				neighborhood: async ({ blockId, depth, filters }, ctx) => {

@@ -275,7 +275,7 @@ const AtlasKindV5 = AtlasKindV4.evolve((e) =>
 );
 
 /** Version 6 carries a question's open or answered status, and can filter by it and change it. */
-export const AtlasKind = AtlasKindV5.evolve((e) =>
+const AtlasKindV6 = AtlasKindV5.evolve((e) =>
 	e
 		.args("search", BlockQuery)
 		.result("search", arr(BlockSummary))
@@ -284,6 +284,15 @@ export const AtlasKind = AtlasKindV5.evolve((e) =>
 		.args("updateBlock", UpdateBlock)
 		.result("updateBlock", BlockSummary)
 		.result("archiveBlock", BlockSummary),
+);
+
+export const FacetsResult = obj({ spaces: arr(str()), tags: arr(str()) });
+
+/** Version 7 lists the spaces and tags in Loom, for the filters to offer. */
+export const AtlasKind = AtlasKindV6.evolve((e) =>
+	e.addMethod("facets", obj({}), FacetsResult).changeTick("read", {
+		gives: ["machine", "health", "search", "neighborhood", "savedViews", "relations", "facets"],
+	}),
 );
 
 export type AtlasId = IdOf<typeof AtlasKind>;

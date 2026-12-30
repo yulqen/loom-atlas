@@ -298,7 +298,13 @@ function Explorer({ held, workspace, route }: ScreenProps) {
 				onSave={() => void saveCurrent()}
 				onDelete={() => void deleteCurrent()}
 			/>
-			<FilterControls draft={draft} pending={action.pending} onChange={setDraft} onSearch={() => void search()} />
+			<FilterControls
+				held={held}
+				draft={draft}
+				pending={action.pending}
+				onChange={setDraft}
+				onSearch={() => void search()}
+			/>
 
 			{edit && (!maximised || feedback || archived) ? (
 				<div className={styles.blockActions}>
@@ -396,6 +402,9 @@ function Explorer({ held, workspace, route }: ScreenProps) {
 								initialRects={rects}
 								onRectCommit={updateRect}
 								onOpen={open}
+								onClearFilters={() =>
+									setDraft((current) => ({ ...current, space: "", kind: "", tagsText: "", relation: "" }))
+								}
 								onCreate={edit ? () => setEditor({ mode: "create", block: focus }) : undefined}
 								onEditLink={edit ? setLinking : undefined}
 							/>
@@ -417,6 +426,7 @@ function Neighborhood({
 	initialRects,
 	onRectCommit,
 	onOpen,
+	onClearFilters,
 	onCreate,
 	onEditLink,
 }: {
@@ -428,6 +438,7 @@ function Neighborhood({
 	readonly initialRects: Readonly<Record<string, Rect>>;
 	readonly onRectCommit: (id: string, rect: LayoutNode) => void;
 	readonly onOpen: (id: string) => void;
+	readonly onClearFilters: () => void;
 	/** Present for editors: a click on empty canvas starts a new block. */
 	readonly onCreate: (() => void) | undefined;
 	readonly onEditLink: ((draft: LinkDraft) => void) | undefined;
@@ -475,6 +486,8 @@ function Neighborhood({
 		});
 	const arrow = `loom-arrow-${useId().replaceAll(":", "")}`;
 	const hidden = layout.hiddenIncoming + layout.hiddenOutgoing;
+	const filteredOut =
+		neighborhood.incoming.length + neighborhood.outgoing.length - filtered.incoming.length - filtered.outgoing.length;
 	return (
 		<section className={styles.neighborhood} data-atlas-neighborhood={neighborhood.block.id}>
 			<div className={styles.focusHeading}>
@@ -484,6 +497,22 @@ function Neighborhood({
 					{neighborhood.block.tags.map((tag) => `#${tag}`).join(" ")}
 				</p>
 			</div>
+			{filteredOut > 0 ? (
+				<div className={styles.hiddenLinks}>
+					<output>{t("filteredOut", filteredOut)}</output>
+					<Button hierarchy="tertiary" onClick={onClearFilters}>
+						{t("showFiltered")}
+					</Button>
+				</div>
+			) : null}
+			{hidden > 0 || expanded ? (
+				<div className={styles.hiddenLinks}>
+					{hidden > 0 ? <output>{t("notShown", hidden)}</output> : null}
+					<Button hierarchy="tertiary" onClick={() => onExpanded(!expanded)}>
+						{expanded ? t("showLess") : t("showMore")}
+					</Button>
+				</div>
+			) : null}
 			{/* biome-ignore lint/a11y/useKeyWithClickEvents: a pointer shortcut; keyboard users have the New block button */}
 			<svg
 				data-atlas-graph
@@ -566,12 +595,6 @@ function Neighborhood({
 			<article className={`${styles.node} ${styles.mobileFocus}`} data-atlas-mobile-center>
 				<CardContent block={neighborhood.block} center />
 			</article>
-
-			{hidden > 0 || expanded ? (
-				<Button hierarchy="tertiary" onClick={() => onExpanded(!expanded)}>
-					{expanded ? t("showLess") : `${t("showMore")} (${hidden})`}
-				</Button>
-			) : null}
 
 			<div className={styles.lists} data-atlas-lists>
 				<NeighborList

@@ -31,6 +31,11 @@ links and adds, changes or removes them, so any two blocks can be linked, whethe
 link changes save immediately, apart from the block’s own fields. Loom cannot update a link in place, so
 Atlas creates the new one, keeping the note, and then deletes the old one.
 
+## Filters
+
+Space, kind, tags and relationship are picked from what Loom holds. Tags take several (all must match) from a
+searchable list.
+
 ## Questions
 
 Question blocks show **open** or **answered**. Loom marks one answered when an `answers` link points to it, and reopens

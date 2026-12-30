@@ -130,16 +130,14 @@ it("filters connections and restores a saved depth-two view with its card geomet
 	await searchAndOpen(page);
 	await page.loaded();
 
-	const kind = await page.screen.findByRole("textbox", { name: "Kind" });
-	await page.user.type(kind, "entity");
+	await choose(page, "Kind", "entity");
 	await waitFor(() => {
 		assert.ok(document.querySelector('[data-atlas-graph] [data-atlas-block="blk_two"]'));
 		assert.equal(document.querySelector('[data-atlas-graph] [data-atlas-block="blk_three"]'), null);
 		assert.equal(document.querySelectorAll("[data-atlas-edge]").length, 1);
 	});
-	await page.user.clear(kind);
-	const relation = await page.screen.findByRole("textbox", { name: "Relationship" });
-	await page.user.type(relation, "about");
+	await choose(page, "Kind", "Any kind", "");
+	await choose(page, "Relationship", "about");
 	await waitFor(() => assert.equal(document.querySelector('[data-atlas-graph] [data-atlas-block="blk_two"]'), null));
 	await setDepth(page, 2);
 	await waitFor(() => assert.ok(document.querySelector('[data-atlas-second-hop-block="blk_four"]')));
@@ -176,7 +174,7 @@ it("filters connections and restores a saved depth-two view with its card geomet
 	await page.user.click(await page.screen.findByRole("button", { name: "Apply view" }));
 	await page.screen.findByText("Saved view applied.");
 	await waitFor(() => {
-		assert.equal((relation as HTMLInputElement).value, "about");
+		assert.equal((document.querySelector('select[aria-label="Relationship"]') as HTMLSelectElement).value, "about");
 		assert.equal((document.querySelector('select[aria-label="Depth"]') as HTMLSelectElement).value, "2");
 		assert.ok(document.querySelector('[data-atlas-second-hop-block="blk_four"]'));
 	});
@@ -262,10 +260,9 @@ it("applies a saved search without requiring another Search click", async () => 
 	const page = await componentPage({ as: "editor" });
 	await openAtlas(page);
 	const query = await page.screen.findByRole("textbox", { name: "Search blocks" });
-	const tags = await page.screen.findByRole("textbox", { name: "Tags" });
 	const search = await page.screen.findByRole("button", { name: "Search" });
 	await page.user.type(query, "one");
-	await page.user.type(tags, "ai");
+	await toggleTag(page, "ai");
 	await page.user.click(search);
 	await page.loaded();
 	await waitFor(() => assert.match(document.querySelector("[data-atlas-results]")?.textContent ?? "", /One/));
@@ -276,7 +273,7 @@ it("applies a saved search without requiring another Search click", async () => 
 	await page.loaded();
 
 	await page.user.clear(query);
-	await page.user.clear(tags);
+	await toggleTag(page, "ai");
 	await page.user.click(search);
 	await page.loaded();
 	await waitFor(() => assert.match(document.querySelector("[data-atlas-results]")?.textContent ?? "", /Two/));
@@ -287,7 +284,7 @@ it("applies a saved search without requiring another Search click", async () => 
 	await page.screen.findByText("Saved view applied.");
 	await waitFor(() => {
 		assert.equal((query as HTMLInputElement).value, "one");
-		assert.equal((tags as HTMLInputElement).value, "ai");
+		assert.equal(tagSummary(), "ai");
 		const results = document.querySelector("[data-atlas-results]");
 		assert.match(results?.textContent ?? "", /One/);
 		assert.doesNotMatch(results?.textContent ?? "", /Two/);
@@ -295,34 +292,19 @@ it("applies a saved search without requiring another Search click", async () => 
 	assert.equal(page.calls.log.filter((call) => call.method === "search").length, searches + 1);
 });
 
-it("accepts comma and semicolon tag separators and explains invalid tags", async () => {
+it("filters by several ticked tags", async () => {
 	const page = await componentPage({ as: "editor" });
 	await openAtlas(page);
-	const tags = await page.screen.findByRole("textbox", { name: "Tags" });
-	const search = await page.screen.findByRole("button", { name: "Search" });
-
-	await page.user.type(tags, "ai, people");
-	await page.user.click(search);
+	await toggleTag(page, "ai");
+	await toggleTag(page, "people");
+	assert.equal(tagSummary(), "ai, people");
+	await page.user.click(await page.screen.findByRole("button", { name: "Search" }));
 	await page.loaded();
-	await waitFor(() => assert.match(document.querySelector("[data-atlas-results]")?.textContent ?? "", /Two/));
-	assert.equal(document.querySelector("[data-error-line]")?.textContent ?? "", "");
-
-	await page.user.clear(tags);
-	await page.user.type(tags, "ai; people");
-	await page.user.click(search);
-	await page.loaded();
-	await waitFor(() => assert.match(document.querySelector("[data-atlas-results]")?.textContent ?? "", /Two/));
-	assert.equal(document.querySelector("[data-error-line]")?.textContent ?? "", "");
-
-	const searches = page.calls.log.filter((call) => call.method === "search").length;
-	await page.user.clear(tags);
-	await page.user.type(tags, "ai; machine learning");
-	await page.user.click(search);
-	await waitFor(() =>
-		assert.match(document.querySelector("[data-error-line]")?.textContent ?? "", /Invalid tag “machine learning”/),
-	);
-	assert.doesNotMatch(document.querySelector("[data-error-line]")?.textContent ?? "", /args\/tags/);
-	assert.equal(page.calls.log.filter((call) => call.method === "search").length, searches);
+	await waitFor(() => {
+		const results = document.querySelector("[data-atlas-results]")?.textContent ?? "";
+		assert.match(results, /Two/);
+		assert.doesNotMatch(results, /Open question/);
+	});
 });
 
 it("shows a refused search beside the search controls", async () => {
@@ -344,6 +326,25 @@ async function openAtlas(page: ComponentPage): Promise<AtlasId> {
 	page.show(atlas, AtlasView);
 	await page.screen.findByRole("textbox", { name: "Search blocks" });
 	return atlas;
+}
+
+/** Picks an option by typing its text into the focused select. */
+async function choose(page: ComponentPage, name: string, text: string, value = text): Promise<void> {
+	const select = (await page.screen.findByRole("combobox", { name })) as HTMLSelectElement;
+	await waitFor(() => assert.ok([...select.options].some((option) => option.text === text)));
+	select.focus();
+	await page.user.keyboard(text);
+	await waitFor(() => assert.equal(select.value, value));
+}
+
+function tagSummary(): string {
+	return document.querySelector("[data-atlas-filters] summary")?.textContent ?? "";
+}
+
+async function toggleTag(page: ComponentPage, tag: string): Promise<void> {
+	const details = document.querySelector<HTMLDetailsElement>("[data-atlas-filters] details")!;
+	if (!details.open) await page.user.click(details.querySelector("summary")!);
+	await page.user.click(await page.screen.findByRole("checkbox", { name: tag }));
 }
 
 async function setDepth(page: ComponentPage, depth: 1 | 2): Promise<void> {
@@ -385,13 +386,13 @@ it("creates a linked block, edits its contents, and archives and restores it", a
 	await waitFor(() =>
 		assert.deepEqual(
 			Array.from(first.querySelectorAll('optgroup[label="In Loom"] option'), (option) => option.textContent),
-			["builds_on", "mentions", "related_to"],
+			["about", "builds_on", "mentions", "related_to"],
 		),
 	);
 	assert.equal(first.value, "related_to");
 	first.focus();
 	await page.user.keyboard("{Home}");
-	await waitFor(() => assert.equal(first.value, "builds_on"));
+	await waitFor(() => assert.equal(first.value, "about"));
 	const second = pickers[1]!;
 	assert.equal(second.value, "related_to");
 	second.focus();
@@ -403,7 +404,7 @@ it("creates a linked block, edits its contents, and archives and restores it", a
 	);
 	assert.deepEqual(
 		Array.from(document.querySelectorAll("[data-atlas-edge] text"), (edge) => edge.textContent),
-		["builds_on", "follows_up"],
+		["about", "follows_up"],
 	);
 	const cardButton = async (name: string) =>
 		page.user.click(document.querySelector(`[data-atlas-center] button[aria-label="${name}"]`)!);
@@ -479,28 +480,20 @@ it("targets a neighbor without navigating and never archives on Escape", async (
 	);
 });
 
-it("submits once with Enter from each search and filter input", async () => {
+it("submits once with Enter from the search input, and clears the pickers without searching", async () => {
 	const page = await componentPage({ as: "editor" });
 	await openAtlas(page);
 	const searches = () => page.calls.log.filter((call) => call.method === "search").length;
-	for (const [name, value] of [
-		["Search blocks", "one"],
-		["Space", "general"],
-		["Kind", "thought"],
-		["Tags", "focus"],
-		["Relationship", "mentions"],
-	] as const) {
-		const before = searches();
-		await page.user.type(await page.screen.findByRole("textbox", { name }), value);
-		await page.user.keyboard("{Enter}");
-		await page.loaded();
-		await waitFor(() => assert.equal(searches(), before + 1));
-	}
+	await choose(page, "Space", "general");
+	await choose(page, "Kind", "thought");
+	await page.user.type(await page.screen.findByRole("textbox", { name: "Search blocks" }), "one");
+	await page.user.keyboard("{Enter}");
+	await page.loaded();
 	await waitFor(() => assert.match(document.querySelector("[data-atlas-results]")?.textContent ?? "", /One/));
-	const before = searches();
+	assert.equal(searches(), 1);
 	await page.user.click(await page.screen.findByRole("button", { name: "Clear filters" }));
 	await page.loaded();
-	assert.equal(searches(), before);
+	assert.equal(searches(), 1);
 });
 
 it("keeps the heading from a filtered result on the canvas and in both editors", async () => {
@@ -534,10 +527,10 @@ it("maximises the canvas and restores filters without losing card adjustments", 
 	await openAtlas(page);
 	await searchAndOpen(page);
 	const click = async (name: string) => page.user.click(await page.screen.findByRole("button", { name }));
-	await page.user.type(await page.screen.findByRole("textbox", { name: "Tags" }), "ai");
+	await toggleTag(page, "ai");
 	const center = document.querySelector<HTMLElement>("[data-atlas-center]")!;
 	await click("Maximise");
-	assert.equal(page.screen.queryByRole("textbox", { name: "Tags" }), null);
+	assert.equal(page.screen.queryByRole("combobox", { name: "Kind" }), null);
 	assert.equal(page.screen.queryByRole("button", { name: "Save view" }), null);
 	assert.equal(page.screen.queryByRole("button", { name: "New block" }), null);
 	assert.ok(center.isConnected);
@@ -545,7 +538,8 @@ it("maximises the canvas and restores filters without losing card adjustments", 
 	document.querySelector<HTMLElement>("[data-atlas-center] + [data-resize-handle]")!.focus();
 	await page.user.keyboard("{ArrowRight}");
 	await click("Restore");
-	assert.equal(((await page.screen.findByRole("textbox", { name: "Tags" })) as HTMLInputElement).value, "ai");
+	await page.screen.findByRole("combobox", { name: "Kind" });
+	assert.equal(tagSummary(), "ai");
 	assert.ok(center.isConnected);
 	assert.equal(Number(center.parentElement!.parentElement!.getAttribute("width")), Number(width) + 10);
 });

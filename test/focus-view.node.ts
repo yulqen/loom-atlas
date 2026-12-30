@@ -49,8 +49,14 @@ export async function startLoom(): Promise<void> {
 			);
 			return;
 		}
+		if (url.pathname === "/api/facets") {
+			response.end(
+				JSON.stringify({ spaces: ["general"], tags: ["ai", "focus", "people"], kinds: ["thought"], rels: [] }),
+			);
+			return;
+		}
 		if (url.pathname === "/api/stats") {
-			response.end(JSON.stringify({ edgesByRel: { related_to: 4, builds_on: 9, mentions: 22 } }));
+			response.end(JSON.stringify({ edgesByRel: { related_to: 4, builds_on: 9, mentions: 22, about: 2 } }));
 			return;
 		}
 		if (url.pathname === "/api/health") {

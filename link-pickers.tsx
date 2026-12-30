@@ -20,10 +20,11 @@ const suggestions = [
 export const RELATION = /^[a-z][a-z0-9_]{0,39}$/;
 
 /** The relationships in Loom, loaded when a dialog opens. */
-export function useRelations(held: Held) {
+export function useRelations(held: Held, version = 0) {
 	const [relations, setRelations] = useState<string[]>();
 	const { overlap, error } = useAction(held);
 	const read = held.can.read?.relations;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a new version reads again
 	useEffect(() => {
 		if (!read) return;
 		let active = true;
@@ -33,7 +34,7 @@ export function useRelations(held: Held) {
 		return () => {
 			active = false;
 		};
-	}, [overlap, read]);
+	}, [overlap, read, version]);
 	return { relations, error };
 }
 

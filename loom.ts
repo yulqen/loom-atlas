@@ -24,6 +24,7 @@ import type {
 	EdgeSummary,
 	EditLink,
 	EventsResult,
+	FacetsResult,
 	HealthResult,
 	NeighborhoodResult,
 	NeighborSummary,
@@ -98,6 +99,12 @@ export async function loomHealth(fetcher: MachineFetch, signal?: AbortSignal): P
 	const response = await fetcher(new URL("/api/health", loomBase()), { signal: requestSignal(signal) });
 	const wire = await readJson(response, WireHealth);
 	return { ok: wire.ok, service: wire.service };
+}
+
+export async function loomFacets(fetcher: MachineFetch, signal?: AbortSignal): Promise<Static<typeof FacetsResult>> {
+	const response = await fetcher(new URL("/api/facets", loomBase()), { signal: requestSignal(signal) });
+	const { spaces, tags } = await readJson(response, open(obj({ spaces: arr(str()), tags: arr(str()) })));
+	return { spaces, tags };
 }
 
 /** Loom groups all edges in stats, independent of the search limit and current filters. */
