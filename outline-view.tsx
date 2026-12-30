@@ -2,11 +2,19 @@
 // and explicit semantic overlays over the V9 Atlas contract.
 import { Button, Text } from "@earendil-works/elanor-react";
 import type { Static } from "@earendil-works/pi-roam/v1";
-import { ErrorLine, NotAvailable, type ThingViewProps, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
+import {
+	ErrorLine,
+	NotAvailable,
+	type ThingViewProps,
+	useAction,
+	useLinks,
+	useMessages,
+} from "@earendil-works/pi-roam/v1/web";
 import { type KeyboardEvent, useEffect, useEffectEvent, useMemo, useState } from "react";
 import { type Block, BlockEditor, type Held } from "./block-editor.tsx";
 import {
 	type AtlasKind,
+	AtlasView,
 	BLOCK_KINDS,
 	type NeighborhoodResult,
 	type OutlineChildrenResult,
@@ -78,7 +86,9 @@ export function OutlineScreen(props: ScreenProps) {
 	return <Outline key={props.held.data.machine} {...props} />;
 }
 
-function Outline({ held, route }: ScreenProps) {
+function Outline({ held, workspace, thing, route }: ScreenProps) {
+	const links = useLinks();
+	const focusHref = links.href({ kind: "thing", workspace, thing }, { kind: "view", view: AtlasView });
 	const read = held.can.read;
 	const edit = held.can.edit;
 	const machine = held.data.machine || undefined;
@@ -464,11 +474,16 @@ function Outline({ held, route }: ScreenProps) {
 					<h1 className={styles.title}>{t("outline")}</h1>
 					<p className={styles.intro}>{t("outlineIntro")}</p>
 				</div>
-				{breadcrumbs.length > 0 ? (
-					<Button hierarchy="tertiary" onClick={back}>
-						{t("back")}
-					</Button>
-				) : null}
+				<div className={styles.viewSwitcher}>
+					<a className={styles.viewLink} href={focusHref}>
+						{t("focus")}
+					</a>
+					{breadcrumbs.length > 0 ? (
+						<Button hierarchy="tertiary" onClick={back}>
+							{t("back")}
+						</Button>
+					) : null}
+				</div>
 			</header>
 
 			<section className={styles.toolbar} aria-label={t("findRoot")}>

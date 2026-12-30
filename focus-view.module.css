@@ -800,3 +800,23 @@
 .editor .tagMenu {
 	position: static;
 }
+
+.viewSwitcher {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.viewLink {
+	padding: 0.35rem 0.6rem;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-small);
+	color: var(--semantic-color-text-primary);
+	font-size: 0.875rem;
+	text-decoration: none;
+}
+
+.viewLink:hover {
+	border-color: var(--semantic-color-border-information);
+	background: var(--semantic-color-background-fill-ghost-hover);
+}

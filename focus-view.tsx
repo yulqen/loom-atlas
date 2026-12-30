@@ -3,7 +3,14 @@
 // and saved-view mutations go through the held Atlas thing.
 import { Button, Text } from "@earendil-works/elanor-react";
 import type { Static } from "@earendil-works/pi-roam/v1";
-import { ErrorLine, NotAvailable, type ThingViewProps, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
+import {
+	ErrorLine,
+	NotAvailable,
+	type ThingViewProps,
+	useAction,
+	useLinks,
+	useMessages,
+} from "@earendil-works/pi-roam/v1/web";
 import { useMachines } from "@earendil-works/pi-roam/v1/web/environments";
 import {
 	type KeyboardEvent as ReactKeyboardEvent,
@@ -29,6 +36,7 @@ import type {
 	SavedViewId,
 	SavedViewInput,
 } from "./contract.ts";
+import { AtlasOutlineView } from "./contract.ts";
 import { FilterControls, SavedViewsPanel } from "./explorer-controls.tsx";
 import { filterNeighborhood } from "./filters.ts";
 import { type LayoutNode, layoutFocus } from "./focus-layout.ts";
@@ -56,7 +64,9 @@ type ScreenProps = ThingViewProps<typeof AtlasKind, typeof FOCUS_READ, FocusMode
 export function FocusScreen(props: ScreenProps) {
 	return <Explorer key={props.held.data.machine} {...props} />;
 }
-function Explorer({ held, workspace, route }: ScreenProps) {
+function Explorer({ held, workspace, thing, route }: ScreenProps) {
+	const links = useLinks();
+	const outlineHref = links.href({ kind: "thing", workspace, thing }, { kind: "view", view: AtlasOutlineView });
 	const read = held.can.read;
 	const edit = held.can.edit;
 	const action = useAction(held);
@@ -275,9 +285,14 @@ function Explorer({ held, workspace, route }: ScreenProps) {
 					<h1 className={styles.title}>{t("atlasTitle")}</h1>
 					<p className={styles.subtitle}>{machineName ?? held.data.machine}</p>
 				</div>
-				<Button hierarchy="tertiary" pending={action.pending} onClick={() => void check()}>
-					{health === null ? t("checkConnection") : t("connected")}
-				</Button>
+				<div className={styles.viewSwitcher}>
+					<a className={styles.viewLink} href={outlineHref}>
+						{t("outline")}
+					</a>
+					<Button hierarchy="tertiary" pending={action.pending} onClick={() => void check()}>
+						{health === null ? t("checkConnection") : t("connected")}
+					</Button>
+				</div>
 			</header>
 
 			<SavedViewsPanel
