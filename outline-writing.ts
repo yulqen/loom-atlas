@@ -297,6 +297,7 @@ export function useOutlineWriting(
 				}
 				const expectedUpdatedAt = source.block.updatedAt;
 				const halves = first.split;
+				const suffixTargets = inlineLinkTargets(halves.suffix);
 				const result = await save.run((ctx) =>
 					edit.splitOutlineChild(
 						{
@@ -308,6 +309,9 @@ export function useOutlineWriting(
 							expectedChildRevision: source.childRevision,
 							expectedUpdatedAt,
 							...halves,
+							...(suffixTargets.length > 0
+								? { suffixLinks: suffixTargets.map((toId) => ({ toId, rel: "mentions" })) }
+								: {}),
 						},
 						ctx,
 					),

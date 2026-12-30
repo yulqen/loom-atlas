@@ -30,6 +30,8 @@ import type {
 	EventsResult,
 	FacetsResult,
 	HealthResult,
+	MergeOutlineArgs,
+	MergeOutlineResult,
 	MoveOutlineChildArgs,
 	NeighborhoodResult,
 	NeighborSummary,
@@ -412,6 +414,7 @@ const WireOutlineChildrenResult = open(
 	obj({
 		parent: WireBlock,
 		canSplit: opt(bool()),
+		canMerge: opt(bool()),
 		parentRevision: int({ min: 0 }),
 		children: arr(WireOutlineChild),
 		nextCursor: opt(open(obj({ afterPosition: int({ min: 0 }), afterEdgeId: str() }))),
@@ -462,6 +465,7 @@ export async function loomOutlineChildren(
 	return {
 		parent: blockOf(wire.parent),
 		...(wire.canSplit ? { canSplit: true } : {}),
+		...(wire.canMerge ? { canMerge: true } : {}),
 		parentRevision: wire.parentRevision,
 		children: wire.children.map(outlineChildOf),
 		...(wire.nextCursor === undefined ? {} : { nextCursor: wire.nextCursor }),
@@ -537,6 +541,7 @@ export async function loomCreateOutlineChild(
 }
 
 const WireSplit = open(obj({ original: WireBlock, sibling: WireOutlineChild, parentRevision: int({ min: 0 }) }));
+const WireMerge = open(obj({ target: WireBlock, archivedSource: WireBlock, parentRevision: int({ min: 0 }) }));
 
 export async function loomSplitOutlineChild(
 	fetcher: MachineFetch,
@@ -554,6 +559,26 @@ export async function loomSplitOutlineChild(
 	return {
 		original: blockOf(wire.original),
 		sibling: outlineChildOf(wire.sibling),
+		parentRevision: wire.parentRevision,
+	};
+}
+
+export async function loomMergeOutlineChild(
+	fetcher: MachineFetch,
+	input: Static<typeof MergeOutlineArgs>,
+	signal?: AbortSignal,
+): Promise<Static<typeof MergeOutlineResult>> {
+	const { machine: _machine, ...payload } = input;
+	const response = await fetcher(new URL("/api/outline/merge", loomBase()), {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify(payload),
+		signal: requestSignal(signal),
+	});
+	const wire = await readJson(response, WireMerge);
+	return {
+		target: blockOf(wire.target),
+		archivedSource: blockOf(wire.archivedSource),
 		parentRevision: wire.parentRevision,
 	};
 }

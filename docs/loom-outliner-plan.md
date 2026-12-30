@@ -3,7 +3,7 @@
 - **Name:** New project idea (working document title: Loom brainstorming outliner; suggested title: Loom Outliner)
 - **Scope:** Design a malleable root-block brainstorming outliner over Loom's typed block graph
 - **Repository:** `/home/dev/code/loom-atlas` (with Loom core in `/home/dev/code/heebiejeebie/core`)
-- **Status:** Outline, inline links, legacy associations and pane-local Focus ↔ Outline switching are applied. Phase 3A inline writing is live (R-019). Phase 3B atomic splitting is live (R-020). Phase 3C inline reference picking is live and the restarted Loom binary is verified on the real service (R-021, R-023). Untitled display duplication is fixed (R-022). Phase 3C follow-ups for inline missing-target creation and refined keyboard navigation are implemented and verified (R-024). Backspace/merge semantics, R-018 split suffix backlinks, custom aliases, richer overlays, and scale/live work remain open; export is deprioritized.
+- **Status:** Outline, inline links, legacy associations and pane-local Focus ↔ Outline switching are applied. Phase 3A inline writing is live (R-019). Phase 3B atomic splitting is live (R-020). Phase 3C connected writing is complete and live: inline reference picking (R-021, R-023), inline missing-target creation and refined keyboard navigation (R-024), and split-suffix default `mentions` (D-026) plus safe Backspace merge (D-027) are all applied in Atlas and verified on the restarted Loom service (`canSplit: true`, `canMerge: true`, R-025). Untitled display duplication is fixed (R-022). U-013 (surfacing Focus related blocks in Outline), custom aliases, richer overlays, legacy-cycle browser fixture, and scale/live work remain open; export is deprioritized.
 
 ## Concept and design questions
 
@@ -100,7 +100,9 @@ An **outline view** is a malleable projection over Loom for brainstorming, not a
 | **D-023 — Confirmed: A, split at the caret.** Enter in the middle of a body leaves the prefix on the original block, with its ID, title, existing relationships and children. The suffix becomes the next sibling, with the caret at its start. | Supports turning prose into separate thoughts without cut and paste. | Lemon: "I agree with A." |
 | **D-024 — Confirmed:** Enter at the start of a nonempty body inserts a focused blank sibling above; at the end it inserts one below. | Keep the existing text, identity, title, relationships and subtree together at either boundary. | Lemon approved boundary behavior after D-023. |
 | **D-025 — Confirmed:** new empty bullets are local drafts. Indent or outdent before writing; Escape discards the empty draft. Once the user writes, persist automatically. | Avoid creating empty blocks or speculative graph changes. Does not authorize deleting an existing block whose body becomes empty. | Lemon approved ephemeral empty bullets after D-023. |
-| **Open:** Backspace/merge semantics, split suffix backlink policy (R-018), custom aliases, richer overlay UI, custom-relation policy, scale/live behavior, and future structural references. | Product and scale decisions tracked in U-002, U-004, U-005, U-010, U-012. | Ongoing. |
+| **D-026 — Confirmed (R-018):** mid-body Enter splits create default `mentions` edges from the new sibling to valid live inline targets carried into the suffix, while preserving all original edges on the source block (D-020, D-023). | Keeps backlinks accurate for inline references moved into the new sibling without copying unrelated semantic overlays or failing on missing/archived targets. | Lemon approved R-018 recommendation on 2026-12-30; implemented in R-025. |
+| **D-027 — Confirmed (Option B):** Backspace on an empty unsaved draft discards it with zero writes and focuses the previous bullet; Backspace at offset 0 of a persisted bullet merges it into its previous sibling only when untitled, childless, single-parent, and free of semantic overlays/associations (appending body and archiving the source atomically), refusing otherwise with a clear notice. | Gives natural outliner Backspace joining for plain thoughts while protecting titled blocks, subtrees, overlays, and distant associations from accidental loss. | Lemon chose Option B on 2026-12-30; implemented in R-025. |
+| **Open:** custom aliases, richer overlay UI, custom-relation policy, legacy-cycle browser fixture, scale/live behavior, and future structural references. | Product and scale decisions tracked in U-002, U-004, U-005, U-010. | Ongoing. |
 
 ## Open unknowns
 
@@ -117,7 +119,14 @@ Use stable IDs; never renumber an unknown after creating it.
 - **U-009 — Resolved:** mandatory `child_of` plus explicit semantic overlays from existing Loom relation types (D-008, D-009).
 - **U-010 — Partially resolved:** independence and explicit removal confirmed (D-010); richer overlay presentation, large-list picker search, and custom-relation policy deferred.
 - **U-011 — Resolved:** D-015–D-018 implemented, migrated, and verified live (R-008–R-010).
-- **U-012 — Partially resolved:** body-first writing (3A), atomic splitting (3B), and in-bullet `[[` linking (3C) implemented. Still open: Backspace/merge semantics and R-018 split-suffix backlink policy.
+- **U-012 — Resolved:** body-first writing (3A), atomic splitting with suffix default `mentions` (3B + D-026), in-bullet `[[` linking & inline missing-target creation, refined keyboard navigation, and safe Option B Backspace merge (3C + D-027) are implemented and verified.
+- **U-013 — Open (new, 2026-12-30):** Should existing non-`child_of` related blocks of the focused/hoisted block appear as bullets when switching from Focus (graph view) into Outline?
+  - **Why it matters:** Most existing Loom blocks are connected by semantic relations (`answers`, `inspires`, `mentions`, `related_to`, etc.) rather than `child_of`. Today, switching from a well-connected Focus block to Outline shows an empty tree (and the root block doesn't even expose an Associations list), creating a jarring gap between legacy Loom graphs and the outliner.
+  - **Design tension:** D-008/D-011/D-012 keep `child_of` as the sole ordered, acyclic structural edge so `Enter`/`Tab`/reorder/merge remain deterministic and never silently mutate semantic meaning (D-010). Non-`child_of` relations can be cyclic, bidirectional, and unordered.
+  - **Candidate directions to evaluate with Lemon:**
+    - **A. Visually distinct "Related / Connected" bullets section under the hoisted root** (e.g. hollow bullet `◦` + relation/direction badge, clickable to Hoist or expand, plus an explicit **"Bring into outline"** action that adds `child_of` when you actually want to structure/order it). Preserves D-008/D-010 cleanly while making legacy graphs immediately alive in Outline.
+    - **B. View mode toggle (`Outline` vs `Outline + Related`)** showing non-`child_of` neighbors inline with distinct styling and explicit promotion to `child_of` on structural edits.
+    - **C. Auto-project all direct neighbors as bullets** (needs explicit rules for deterministic ordering, cycles, and what `Tab`/reorder/merge do to a non-`child_of` edge).
 
 ## Research & verification log
 
@@ -153,7 +162,16 @@ Use stable IDs; never renumber an unknown after creating it.
   - Keyboard navigation: added treeitem `ArrowUp`/`ArrowDown`/`Home`/`End`, `ArrowRight` (expand / enter first child), `ArrowLeft` (collapse / jump to parent) for both editors and viewers, `Alt+ArrowUp`/`Alt+ArrowDown` sibling reorder on clean rows/bullets, boundary `ArrowUp` (at offset 0) / `ArrowDown` (at body end) across adjacent bullet editors (discarding abandoned empty drafts with zero Loom writes), synchronous focus restoration via `useLayoutEffect`, and picker `Home`/`End`/`Tab`-to-create + `scrollIntoView` + `aria-controls`/`aria-activedescendant`.
   - Verification: `tsc -p .`, `biome check --error-on-warnings .`, `pi-roam plugin check .` (0 findings), `npm test` (48/48 unit tests), and all 15 Outline browser test suites (`test/outline-*.test.tsx`, **27/27 tests passed**, isolated copy with Node `26.15.1` and Chromium `1248`).
   - Deployment: applied `lemon.loom` via `pi-roam apply` (server, worker, web reloaded; no restart required). No Loom core changes.
-- **Open:** Backspace/merge semantics and R-018 split-suffix backlinks remain product decisions to confirm with Lemon before implementation.
+
+### R-025 — Split-suffix `mentions` (D-026) and safe Backspace merge (D-027) (2026-12-30)
+
+- **Main LLM decision:** external research **not needed**. Lemon confirmed both product rules (D-026, D-027), and local Loom transaction invariants and Atlas V14 contract evolution govern the implementation.
+- **Targeted question:** Can mid-body splits atomically attach `mentions` links for valid inline targets moved into the suffix, and can Backspace at offset 0 safely join an untitled, childless, relationship-free sibling into its predecessor while rejecting unsafe merges?
+- **Evidence / citations:**
+  - Loom core changes in `/home/dev/code/heebiejeebie/core`: `internal/graph/outline_types.go` (`ErrMergeUnsafe`, `CanMerge`), `internal/graph/outline_read.go` (`CanMerge: true`), `internal/graph/outline_split.go` (`SuffixLinks` validation/filtering — skips missing or archived targets, rejects `child_of`), `internal/graph/outline_merge.go` (transactional `MergeOutlineChild`), `internal/api/server.go` (`POST /api/outline/merge`, `409 merge_unsafe`), and `internal/api/outline_test.go` (`TestOutlineSplitSuffixLinks`, `TestOutlineMergeSafeAndGuards`).
+  - Atlas changes in `/home/dev/code/loom-atlas`: `contract.ts` (V14: `canMerge`, `SplitOutlineArgs.suffixLinks`, `mergeOutlineChild`), `loom.ts`, `server.ts`, `messages.ts`, `outline-writing.ts`, `outline-view.tsx`, `README.md`, `CHANGELOG.md`, `test/outline-view.node.ts`, `test/outline-split.test.tsx`, and `test/outline-merge.test.tsx`.
+  - Verification: Loom `go vet ./...`, `go test ./... -count=1`, and `go test -race ./internal/db ./internal/graph ./internal/api -count=1` all passed. Atlas `npm run check` (`tsc`, `biome`, `pi-roam plugin check`: 0 findings across 67 files), `npm test` (48/48 unit tests), and all 16 Outline browser suites (`test/outline-*.test.tsx`, **30/30 tests passed**) passed.
+  - Deployment: Loom binary installed at `/home/dev/code/heebiejeebie/bin/loom` (SHA-256 `9b4e9ae934048bd3ed456b6843f2d50cd152e07dbe1fc91be1aa9733db764511`); previous binary backed up at `/home/dev/code/heebiejeebie/bin/loom.before-merge-split-links.20261230T2138Z` (SHA-256 `5647906453d5a6ef02a062fd71ce64e8ed985db222dba1e0dcbd70edf40a826b`). No DB migration required. `lemon.loom` applied to Pi Roam; restarted Loom verified live on PID `1949795` (`ok: true`, `canSplit: true`, `canMerge: true`, zero real-data mutations).
 
 ## Proposed work
 
@@ -177,6 +195,7 @@ Use stable IDs; never renumber an unknown after creating it.
 - [ ] Define and implement custom aliases if Lemon later wants them.
 - [ ] Add paginated/arbitrary-depth block search beyond the 200-block cap (U-005).
 - [ ] Improve rapid association, backlinks, collapse, keyboard commands, and semantic-label presentation according to Lemon's observed workflow.
+- [ ] **U-013:** Decide and implement how existing non-`child_of` related blocks of a focused/hoisted block appear as bullets when moving from Focus (graph view) into Outline.
 - [ ] Add SSE consumption with resynchronization after dropped events if live updates become important (U-005).
 
 ### Phase 3A — Body-first writing (live, R-019)
@@ -187,13 +206,13 @@ Use stable IDs; never renumber an unknown after creating it.
 
 - [x] Atomic mid-body Enter split (`POST /api/outline/split`), `canSplit` capability check, pane-local Focus ↔ Outline switching, stale rollback, and link-boundary protection.
 
-### Phase 3C — Connected writing (live; inline target creation & navigation verified, R-024)
+### Phase 3C — Connected writing (complete & live, R-021, R-024, R-025)
 
 - [x] First slice: type `[[` in a bullet, find and insert an existing Loom block at the caret, keep keyboard focus, and save the inline reference and its default `mentions` together (R-021, live binary verified in R-023).
 - [x] Follow-up 1: create missing targets inline from the in-bullet `[[` picker (explicit kind selection, create in `general`, cancel/Escape creates nothing, error retry, keeps focus/caret, R-024).
 - [x] Follow-up 2: refine keyboard navigation (tree arrow/Home/End navigation for editors and viewers, editor boundary ArrowUp/ArrowDown across bullets, Alt+ArrowUp/ArrowDown reorder, picker Home/End/Tab-to-create accessibility, R-024).
-- [ ] Follow-up 3 (decision needed): decide Backspace/merge semantics separately.
-- [ ] Follow-up 4 (decision needed): confirm R-018 split-suffix backlink policy (whether a split adds default `mentions` on the new sibling for inline links moved into the suffix).
+- [x] Follow-up 3: Backspace/merge semantics decided as Option B (D-027) and implemented across Loom core + Atlas V14 (`POST /api/outline/merge`, `canMerge`, R-025).
+- [x] Follow-up 4: R-018 split-suffix backlinks decided (D-026) and implemented (`suffixLinks` default `mentions` on new sibling, preserving original edges, R-025).
 
 ## Validation checklist
 

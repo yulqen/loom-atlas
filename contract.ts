@@ -327,7 +327,8 @@ const outlineChildrenFields = {
 	nextCursor: opt(obj({ afterPosition: int({ min: 0 }), afterEdgeId: str({ min: 1, max: 200 }) })),
 };
 const OutlineChildrenV9 = obj(outlineChildrenFields);
-export const OutlineChildrenResult = obj({ ...outlineChildrenFields, canSplit: opt(bool()) });
+const OutlineChildrenV12 = obj({ ...outlineChildrenFields, canSplit: opt(bool()) });
+export const OutlineChildrenResult = obj({ ...outlineChildrenFields, canSplit: opt(bool()), canMerge: opt(bool()) });
 
 export const OutlinePlacement = obj({
 	position: opt(oneOf("start", "end")),
@@ -494,7 +495,7 @@ const AtlasKindV11 = AtlasKindV10.evolve((e) =>
 	}),
 );
 
-export const SplitOutlineArgs = obj({
+const splitOutlineFields = {
 	machine: MachineId,
 	parentId: blockId,
 	blockId,
@@ -504,6 +505,11 @@ export const SplitOutlineArgs = obj({
 	expectedUpdatedAt: int({ min: 0 }),
 	prefix: str({ min: 1 }),
 	suffix: str({ min: 1 }),
+};
+const SplitOutlineArgsV12 = obj(splitOutlineFields);
+export const SplitOutlineArgs = obj({
+	...splitOutlineFields,
+	suffixLinks: opt(arr(obj({ toId: blockId, rel: str({ pattern: "^[a-z][a-z0-9_]{0,39}$" }) }), { max: 50 })),
 });
 export const SplitOutlineResult = obj({
 	original: BlockSummary,
@@ -511,11 +517,29 @@ export const SplitOutlineResult = obj({
 	parentRevision: int({ min: 0 }),
 });
 
+export const MergeOutlineArgs = obj({
+	machine: MachineId,
+	parentId: blockId,
+	targetBlockId: blockId,
+	targetStructuralEdgeId: blockId,
+	sourceBlockId: blockId,
+	sourceStructuralEdgeId: blockId,
+	expectedParentRevision: int({ min: 0 }),
+	expectedSourceRevision: int({ min: 0 }),
+	expectedTargetUpdatedAt: int({ min: 0 }),
+	expectedSourceUpdatedAt: int({ min: 0 }),
+});
+export const MergeOutlineResult = obj({
+	target: BlockSummary,
+	archivedSource: BlockSummary,
+	parentRevision: int({ min: 0 }),
+});
+
 /** V12 adds a guarded split; absence of the optional capability means an older Loom. */
 const AtlasKindV12 = AtlasKindV11.evolve((e) =>
 	e
-		.result("outlineChildren", OutlineChildrenResult)
-		.addMethod("splitOutlineChild", SplitOutlineArgs, SplitOutlineResult)
+		.result("outlineChildren", OutlineChildrenV12)
+		.addMethod("splitOutlineChild", SplitOutlineArgsV12, SplitOutlineResult)
 		.changeTick("edit", {
 			gives: [
 				"read",
@@ -539,7 +563,34 @@ const AtlasKindV12 = AtlasKindV11.evolve((e) =>
 /** V13 lets a new outline child carry its inline mentions in the same transaction. */
 const AtlasKindV13 = AtlasKindV12.evolve((e) => e.args("createOutlineChild", CreateOutlineChildArgs));
 
-export const AtlasKind = AtlasKindV13;
+/** V14 adds split suffix mentions (R-018) and safe Backspace merge into the previous sibling (Option B). */
+const AtlasKindV14 = AtlasKindV13.evolve((e) =>
+	e
+		.result("outlineChildren", OutlineChildrenResult)
+		.args("splitOutlineChild", SplitOutlineArgs)
+		.addMethod("mergeOutlineChild", MergeOutlineArgs, MergeOutlineResult)
+		.changeTick("edit", {
+			gives: [
+				"read",
+				"configure",
+				"saveView",
+				"deleteView",
+				"createBlock",
+				"updateBlock",
+				"archiveBlock",
+				"editLink",
+				"createOutlineChild",
+				"moveOutlineChild",
+				"reorderOutlineChildren",
+				"removeOutlineChild",
+				"associateInlineLink",
+				"splitOutlineChild",
+				"mergeOutlineChild",
+			],
+		}),
+);
+
+export const AtlasKind = AtlasKindV14;
 
 export type AtlasId = IdOf<typeof AtlasKind>;
 export const AtlasId = str<AtlasId>();

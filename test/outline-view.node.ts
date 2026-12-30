@@ -32,14 +32,20 @@ let revisions = new Map<string, number>();
 let counter = 0;
 let associations: Edge[] = [];
 let canSplit = true;
+let canMerge = true;
 
 export async function setSplitSupport(supported: boolean) {
 	canSplit = supported;
 }
 
+export async function setMergeSupport(supported: boolean) {
+	canMerge = supported;
+}
+
 export async function resetLoom(): Promise<void> {
 	counter = 0;
 	canSplit = true;
+	canMerge = true;
 	associations = [];
 	blocks = new Map();
 	children = new Map();
@@ -212,6 +218,7 @@ export async function startLoom(): Promise<void> {
 					JSON.stringify({
 						parent,
 						...(canSplit ? { canSplit: true } : {}),
+						...(canMerge ? { canMerge: true } : {}),
 						parentRevision: revisions.get(parentId) ?? 0,
 						children: page.map(presentChild),
 						...(hasMore && last?.structuralEdge.position !== undefined
@@ -246,6 +253,7 @@ export async function startLoom(): Promise<void> {
 				created.tags = input.block.tags ?? [];
 				created.props = input.block.props ?? {};
 				blocks.set(id, created);
+				revisions.set(id, 1);
 				const edge: Edge = {
 					id: `edg_new_${counter}`,
 					fromId: id,
@@ -308,10 +316,103 @@ export async function startLoom(): Promise<void> {
 				blocks.set(id, created);
 				revisions.set(id, 1);
 				const sibling = child(created, `edg_new_${counter}`, parent.id, 0);
+				for (const link of input.suffixLinks ?? []) {
+					const target = blocks.get(link.toId);
+					if (!target || target.archived || link.rel === "child_of") continue;
+					associations.push({
+						id: `edg_link_${++counter}`,
+						fromId: id,
+						toId: link.toId,
+						rel: link.rel,
+						note: link.note ?? "",
+					});
+				}
 				insertChild(parent.id, sibling, { afterEdgeId: input.structuralEdgeId });
 				response.statusCode = 201;
 				response.end(
 					JSON.stringify({ original, sibling: presentChild(sibling), parentRevision: bumpRevision(parent.id) }),
+				);
+				return;
+			}
+			if (url.pathname === "/api/outline/merge" && request.method === "POST" && canMerge) {
+				const input = await readJson(request);
+				const list = children.get(input.parentId) ?? [];
+				const targetIndex = list.findIndex((item) => item.structuralEdge.id === input.targetStructuralEdgeId);
+				const sourceIndex = list.findIndex((item) => item.structuralEdge.id === input.sourceStructuralEdgeId);
+				const targetItem = targetIndex >= 0 ? list[targetIndex] : undefined;
+				const sourceItem = sourceIndex >= 0 ? list[sourceIndex] : undefined;
+				if (
+					!targetItem ||
+					!sourceItem ||
+					targetItem.block.id !== input.targetBlockId ||
+					sourceItem.block.id !== input.sourceBlockId ||
+					sourceIndex !== targetIndex + 1
+				) {
+					response.statusCode = 409;
+					response.end(JSON.stringify({ code: "stale_placement", error: "siblings changed" }));
+					return;
+				}
+				if (
+					input.expectedParentRevision !== revisions.get(input.parentId) ||
+					input.expectedSourceRevision !== revisions.get(sourceItem.block.id) ||
+					input.expectedTargetUpdatedAt !== targetItem.block.updatedAt ||
+					input.expectedSourceUpdatedAt !== sourceItem.block.updatedAt
+				) {
+					response.statusCode = 409;
+					response.end(JSON.stringify({ code: "revision_conflict", error: "merge source changed" }));
+					return;
+				}
+				const hasChildren = (children.get(sourceItem.block.id) ?? []).length > 0;
+				const hasOtherParent = allChildren().filter((item) => item.block.id === sourceItem.block.id).length > 1;
+				const hasSemantic =
+					sourceItem.overlays.length > 0 ||
+					associations.some((edge) => edge.fromId === sourceItem.block.id || edge.toId === sourceItem.block.id);
+				if (sourceItem.block.title.trim()) {
+					response.statusCode = 409;
+					response.end(JSON.stringify({ code: "merge_unsafe", error: "cannot merge a titled block" }));
+					return;
+				}
+				if (hasChildren) {
+					response.statusCode = 409;
+					response.end(JSON.stringify({ code: "merge_unsafe", error: "cannot merge a block with children" }));
+					return;
+				}
+				if (hasOtherParent) {
+					response.statusCode = 409;
+					response.end(
+						JSON.stringify({ code: "merge_unsafe", error: "cannot merge a block with multiple parents" }),
+					);
+					return;
+				}
+				if (hasSemantic) {
+					response.statusCode = 409;
+					response.end(
+						JSON.stringify({
+							code: "merge_unsafe",
+							error: "cannot merge a block with semantic overlays or associations",
+						}),
+					);
+					return;
+				}
+				targetItem.block.body = targetItem.block.body + sourceItem.block.body;
+				targetItem.block.updatedAt += 1;
+				targetItem.block.lastTouchedAt += 1;
+				sourceItem.block.archived = true;
+				sourceItem.block.updatedAt += 1;
+				sourceItem.block.lastTouchedAt += 1;
+				children.set(
+					input.parentId,
+					list.filter((item) => item !== sourceItem),
+				);
+				reindex(input.parentId);
+				bumpRevision(sourceItem.block.id);
+				const parentRevision = bumpRevision(input.parentId);
+				response.end(
+					JSON.stringify({
+						target: targetItem.block,
+						archivedSource: sourceItem.block,
+						parentRevision,
+					}),
 				);
 				return;
 			}
@@ -486,6 +587,14 @@ export async function findBlocks(title: string): Promise<Block[]> {
 
 export async function blockBody(id: string): Promise<string | undefined> {
 	return blocks.get(id)?.body;
+}
+
+export async function isArchived(id: string): Promise<boolean> {
+	return !!blocks.get(id)?.archived;
+}
+
+export async function addAssociation(fromId: string, toId: string, rel: string): Promise<void> {
+	associations.push({ id: `edg_assoc_${++counter}`, fromId, toId, rel, note: "" });
 }
 
 export async function stopLoom(): Promise<void> {

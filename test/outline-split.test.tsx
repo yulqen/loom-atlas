@@ -81,6 +81,7 @@ it("rejects a split inside a link, then keeps both portions on refusal and retri
 	await waitFor(() => assert.ok(row("edg_new_1")));
 	assert.equal(await blockBody("blk_three"), "Open question body ");
 	await within(row("edg_new_1")).findByRole("button", { name: "Gish" });
+	assert.equal((await findEdges("blk_new_1", "blk_gish", "mentions")).length, 1);
 	assert.equal((await findEdges("blk_three", "blk_one", "answers")).length, 1);
 	assert.equal(
 		page.calls.log.some((call) => call.method === "updateBlock"),

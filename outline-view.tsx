@@ -452,6 +452,58 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 		}
 	};
 
+	const mergeWithPrevious = async (row: Row, previous: Child) => {
+		if (!edit || !machine || action.pending) return;
+		const page = pages[row.parentId];
+		const targetUpdatedAt = previous.block.updatedAt;
+		const sourceUpdatedAt = row.child.block.updatedAt;
+		if (!page || targetUpdatedAt === undefined || sourceUpdatedAt === undefined) return;
+		const joinOffset = previous.block.body.length;
+		const result = await action.run((ctx) =>
+			edit.mergeOutlineChild(
+				{
+					machine,
+					parentId: row.parentId,
+					targetBlockId: previous.block.id,
+					targetStructuralEdgeId: previous.structuralEdge.id,
+					sourceBlockId: row.child.block.id,
+					sourceStructuralEdgeId: row.child.structuralEdge.id,
+					expectedParentRevision: page.parentRevision,
+					expectedSourceRevision: row.child.childRevision,
+					expectedTargetUpdatedAt: targetUpdatedAt,
+					expectedSourceUpdatedAt: sourceUpdatedAt,
+				},
+				ctx,
+			),
+		);
+		if (result.kind !== "done") return;
+		const { target, parentRevision } = result.value;
+		const removedEdgeId = row.child.structuralEdge.id;
+		const removedBlockId = row.child.block.id;
+		setNotice(undefined);
+		setPages((current) => {
+			const next: Record<string, Page> = {};
+			for (const [id, entry] of Object.entries(current)) {
+				if (id === removedBlockId) continue;
+				const updatedChildren = entry.children
+					.filter((item) => item.structuralEdge.id !== removedEdgeId)
+					.map((item, position) => ({
+						...item,
+						block: item.block.id === target.id ? target : item.block,
+						...(id === row.parentId ? { structuralEdge: { ...item.structuralEdge, position } } : {}),
+					}));
+				next[id] = {
+					...entry,
+					parent: id === target.id ? target : entry.parent,
+					children: updatedChildren,
+					...(id === row.parentId ? { parentRevision } : {}),
+				};
+			}
+			return next;
+		});
+		writing.focus(previous.structuralEdge.id, joinOffset);
+	};
+
 	const removeOverlay = async (overlay: Edge) => {
 		if (!edit || !machine || action.pending) return;
 		const result = await action.run((ctx) =>
@@ -719,6 +771,42 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 					event.preventDefault();
 					writing.focus(next.child.structuralEdge.id, 0);
 				}
+				return;
+			}
+			if (event.key === "Backspace" && node.selectionStart === 0 && node.selectionEnd === 0) {
+				if (draft) {
+					if (body === "") {
+						event.preventDefault();
+						const previous = adjacentEditableRow(row, -1);
+						if (previous) writing.focus(previous.child.structuralEdge.id);
+						else writing.blur(edgeId);
+					}
+					return;
+				}
+				const previous = previousSibling(row);
+				if (!previous || writing.entries.some((entry) => entry.id === previous.structuralEdge.id)) return;
+				event.preventDefault();
+				if (!rootPage?.canMerge) {
+					setNotice(t("mergeUnavailable"));
+					return;
+				}
+				if (writing.dirty || action.pending) {
+					setWaitingForWrite(true);
+					return;
+				}
+				if (row.child.block.title.trim()) {
+					setNotice(t("mergeBlockedTitled"));
+					return;
+				}
+				if (row.child.hasChildren || (pages[row.child.block.id]?.children.length ?? 0) > 0) {
+					setNotice(t("mergeBlockedChildren"));
+					return;
+				}
+				if (row.child.overlays.length > 0) {
+					setNotice(t("mergeBlockedLinks"));
+					return;
+				}
+				void mergeWithPrevious(row, previous);
 				return;
 			}
 		}

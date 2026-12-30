@@ -13,8 +13,13 @@ under the root. On a row, **•••** reveals Add child, Edit (including title
 - Click a bullet's text or press F2 on a focused row to edit its **body**. The title stays separate and optional.
 - Enter on a row or at the end of its text adds a sibling below its subtree. At the beginning of nonempty text,
   Enter inserts a sibling above. In the middle it splits into two siblings, preserving the original title,
-  links and children on the first block. The caret moves to the start of the second. Shift+Enter inserts a line.
+  links and children on the first block and adding default `mentions` edges on the new sibling for any valid inline
+  links carried into the suffix. The caret moves to the start of the second. Shift+Enter inserts a line.
   Mid-body splitting requires a Loom server advertising `canSplit`; an older server leaves the body unchanged.
+- Backspace on an empty unsaved bullet discards it with zero writes and focuses the previous bullet. At the start
+  of a saved bullet, Backspace merges it into its previous sibling only when the bullet is untitled, childless,
+  single-parent, and free of semantic overlays or associations (appending its text and archiving the merged block
+  atomically); otherwise Atlas refuses with a clear notice. Merging requires a Loom server advertising `canMerge`.
 - Tab indents under the previous sibling; Shift+Tab outdents. An empty new bullet can be positioned before writing.
   Escape dismisses it without a write. Escape on a nonempty bullet leaves editing and flushes the change.
 - New bullets are untitled `thought` blocks in their parent's space. Focus shows their body without a duplicate

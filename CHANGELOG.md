@@ -2,6 +2,10 @@
 
 ### Added
 
+- Outline: mid-body splits now create default `mentions` edges on the new sibling for valid inline references
+  carried into the suffix while keeping all original edges intact; Backspace at the start of an empty draft
+  discards it, and Backspace at the start of an untitled, childless, relationship-free sibling merges it atomically
+  into the previous sibling on Loom servers advertising `canMerge`.
 - Outline: type `[[` while writing to search and insert existing blocks — or explicitly create missing target blocks
   with a chosen kind in `general` — without leaving the bullet; new bullets persist their inline `mentions` links
   with creation.
