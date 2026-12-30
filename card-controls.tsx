@@ -4,6 +4,7 @@ import type { Block, Held } from "./block-editor.tsx";
 import { BLOCK_KINDS } from "./contract.ts";
 import styles from "./focus-view.module.css";
 import { messages } from "./messages.ts";
+import { QuestionStatus } from "./question-status.tsx";
 import { BlockTimestamps } from "./timestamps.tsx";
 import { blockTitle, titleForSave } from "./view-state.ts";
 
@@ -52,7 +53,9 @@ export function CardContent({ block, center, onOpen }: { block: Block; center: b
 	return (
 		<>
 			<div className={styles.cardHeading}>
-				<span className={styles.nodeKind}>{block.kind}</span>
+				<span className={styles.nodeKind}>
+					{block.kind} <QuestionStatus block={block} />
+				</span>
 				{onOpen ? (
 					<button type="button" onClick={onOpen}>
 						{t("focus")}

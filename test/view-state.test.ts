@@ -66,6 +66,7 @@ it("restores every saved explorer field", () => {
 		kind: "entity",
 		tagsText: "ai, people",
 		relation: "mentions",
+		status: "",
 		depth: 2,
 		expanded: true,
 	});

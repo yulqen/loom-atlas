@@ -11,6 +11,8 @@ export type ExplorerDraft = {
 	readonly kind: string;
 	readonly tagsText: string;
 	readonly relation: string;
+	/** Narrows a search for questions; saved views don't keep it. */
+	readonly status: "" | "open" | "answered";
 	readonly depth: 1 | 2;
 	readonly expanded: boolean;
 };
@@ -21,6 +23,7 @@ export const EMPTY_EXPLORER: ExplorerDraft = {
 	kind: "",
 	tagsText: "",
 	relation: "",
+	status: "",
 	depth: 1,
 	expanded: false,
 };
@@ -42,6 +45,7 @@ export function searchOfDraft(draft: ExplorerDraft): Static<typeof BlockQuery> {
 		...(filters.space === undefined ? {} : { space: filters.space }),
 		...(filters.kind === undefined ? {} : { kind: filters.kind }),
 		...(filters.tags.length === 0 ? {} : { tags: filters.tags }),
+		...(filters.kind === "question" && draft.status !== "" ? { status: draft.status } : {}),
 		limit: 20,
 	};
 }
@@ -53,13 +57,14 @@ export function draftFromView(view: Static<typeof SavedView>): ExplorerDraft {
 		kind: view.filters.kind ?? "",
 		tagsText: view.filters.tags.join(", "),
 		relation: view.filters.relation ?? "",
+		status: "",
 		depth: view.depth,
 		expanded: view.expanded,
 	};
 }
 
 export function clearFilters(draft: ExplorerDraft): ExplorerDraft {
-	return { ...draft, query: "", space: "", kind: "", tagsText: "", relation: "" };
+	return { ...draft, query: "", space: "", kind: "", tagsText: "", relation: "", status: "" };
 }
 
 export function cardsOfRects(rects: Readonly<Record<string, Rect>>): Static<typeof SavedCard>[] {

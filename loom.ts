@@ -22,6 +22,7 @@ import type {
 	BlockSummary,
 	CreateBlock,
 	EdgeSummary,
+	EditLink,
 	EventsResult,
 	HealthResult,
 	NeighborhoodResult,
@@ -60,6 +61,7 @@ const WireBlock = open(
 		createdAt: opt(int({ min: 0 })),
 		updatedAt: opt(int({ min: 0 })),
 		lastTouchedAt: opt(int({ min: 0 })),
+		props: opt(open(obj({}))),
 	}),
 );
 
@@ -118,6 +120,7 @@ export async function loomBlocks(
 	if (query.query !== undefined) url.searchParams.set("q", query.query);
 	if (query.space !== undefined) url.searchParams.set("space", query.space);
 	if (query.kind !== undefined) url.searchParams.set("kinds", query.kind);
+	if (query.status !== undefined) url.searchParams.set("status", query.status);
 	if ((query.tags?.length ?? 0) > 0) url.searchParams.set("tags", query.tags!.join(","));
 	// Loom applies every search filter before LIMIT. In particular, space includes descendant spaces and tags are
 	// all-required, so Atlas must not post-filter these results with different semantics.
@@ -151,8 +154,17 @@ export async function loomNeighborhood(
 	};
 }
 
+/** Loom counts a question open without a status; older graphs hold other words, such as "resolved", for closed. */
+function statusOf(block: Static<typeof WireBlock>): "open" | "answered" | undefined {
+	if (block.kind !== "question") return undefined;
+	const status = (block.props as { status?: unknown } | undefined)?.status;
+	return status === undefined || status === "" || status === "open" ? "open" : "answered";
+}
+
 function blockOf(block: Static<typeof WireBlock>): Static<typeof BlockSummary> {
+	const status = statusOf(block);
 	return {
+		...(status === undefined ? {} : { status }),
 		id: block.id,
 		kind: block.kind,
 		space: block.space,
@@ -286,12 +298,16 @@ export async function writeBlock(
 		}
 		if ("archived" in input) payload = { archived: input.archived };
 		else {
-			const { title, body, kind } = input;
+			const { title, body, kind, status } = input;
 			const tags = normalizeFilters(input).tags;
 			payload = {
 				title,
 				body,
-				kind,
+				// Loom revalidates the status whenever `kind` is sent, which refuses older words such as "resolved".
+				...(kind === before.kind ? {} : { kind }),
+				...(kind === "question" && status !== undefined && status !== statusOf(before)
+					? { propsPatch: { status } }
+					: {}),
 				addTags: tags.filter((tag) => !before.tags.includes(tag)),
 				removeTags: before.tags.filter((tag) => !tags.includes(tag)),
 			};
@@ -304,4 +320,47 @@ export async function writeBlock(
 		signal: requestSignal(signal),
 	});
 	return blockOf(await readJson(response, WireBlock));
+}
+
+/**
+ * Adds, replaces or removes one link. Loom cannot update a link, so a replacement is created (keeping the note)
+ * before the old one is deleted: a failure between the two leaves both rather than neither.
+ */
+export async function writeLink(
+	fetcher: MachineFetch,
+	{ edge, link }: Static<typeof EditLink>,
+	signal?: AbortSignal,
+): Promise<Record<string, never>> {
+	const refuse = (message: string) => invalid("args", message, { message });
+	const find = async (wanted: { fromId: string; toId: string; rel: string }) => {
+		const url = new URL("/api/edges", loomBase());
+		url.searchParams.set("fromId", wanted.fromId);
+		url.searchParams.set("toId", wanted.toId);
+		url.searchParams.set("rel", wanted.rel);
+		return (await readJson(await fetcher(url, { signal: requestSignal(signal) }), arr(WireEdge)))[0];
+	};
+	if (!edge && !link) throw refuse("Nothing to change.");
+	if (link && link.fromId === link.toId) throw refuse("A block can’t link to itself.");
+	const before = edge && (await find(edge));
+	if (edge && before?.id !== edge.id) throw refuse("This link changed in Loom. Reload before changing it.");
+	if (link) {
+		if (edge && link.fromId === edge.fromId && link.toId === edge.toId && link.rel === edge.rel) return {};
+		// Loom's create overwrites the note of an identical link.
+		if (await find(link)) throw refuse("These blocks already have that link.");
+		const response = await fetcher(new URL("/api/edges", loomBase()), {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ ...link, note: before?.note ?? "" }),
+			signal: requestSignal(signal),
+		});
+		await readJson(response, WireEdge);
+	}
+	if (edge) {
+		const url = new URL(`/api/edges/${encodeURIComponent(edge.id)}`, loomBase());
+		await readJson(
+			await fetcher(url, { method: "DELETE", signal: requestSignal(signal) }),
+			open(obj({ ok: bool() })),
+		);
+	}
+	return {};
 }

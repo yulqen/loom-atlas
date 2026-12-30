@@ -39,7 +39,11 @@ const BlockFields = {
 	lastTouchedAt: opt(int({ min: 0 })),
 };
 
-export const BlockSummary = obj(BlockFields);
+/** Versions 1 to 5 answered blocks without a question's status. */
+const BlockSummaryV1 = obj(BlockFields);
+export const QUESTION_STATUSES = ["open", "answered"] as const;
+const questionStatus = oneOf(...QUESTION_STATUSES);
+export const BlockSummary = obj({ ...BlockFields, status: opt(questionStatus) });
 
 const SearchFilterFields = {
 	query: opt(str({ min: 1, max: 200 })),
@@ -72,11 +76,14 @@ const BlockQueryV1 = obj({
 });
 
 /** Loom applies kind and all tags before LIMIT; relation belongs to neighborhood filters. */
-export const BlockQuery = obj({
+const blockQueryFields = {
 	...SearchFilterFields,
 	tags: opt(AtlasTags),
 	limit: opt(int({ min: 1, max: 200 })),
-});
+};
+const BlockQueryV2 = obj(blockQueryFields);
+/** `status` keeps only questions that are open, or answered. */
+export const BlockQuery = obj({ ...blockQueryFields, status: opt(questionStatus) });
 
 export const EdgeSummary = obj({
 	id: str(),
@@ -98,6 +105,22 @@ export const NeighborhoodResult = obj({
 	outgoing: arr(NeighborSummary),
 	openQuestions: arr(BlockSummary),
 	secondHop: arr(BlockSummary),
+	secondEdges: arr(EdgeSummary),
+});
+
+/** The same two as versions 1 to 5 answered them. */
+const NeighborSummaryV1 = obj({
+	edge: EdgeSummary,
+	direction: oneOf("in", "out"),
+	block: BlockSummaryV1,
+});
+
+const NeighborhoodResultV1 = obj({
+	block: BlockSummaryV1,
+	incoming: arr(NeighborSummaryV1),
+	outgoing: arr(NeighborSummaryV1),
+	openQuestions: arr(BlockSummaryV1),
+	secondHop: arr(BlockSummaryV1),
 	secondEdges: arr(EdgeSummary),
 });
 
@@ -160,8 +183,8 @@ const AtlasKindV1 = loomPlugin.thing("atlas", {
 	state: { machine: StoredMachine },
 	methods: {
 		health: method(obj({}), HealthResult),
-		search: method(BlockQueryV1, arr(BlockSummary)),
-		neighborhood: method(NeighborhoodArgsV1, NeighborhoodResult),
+		search: method(BlockQueryV1, arr(BlockSummaryV1)),
+		neighborhood: method(NeighborhoodArgsV1, NeighborhoodResultV1),
 		configure: method(obj({ machine: MachineId }), MachineId),
 	},
 	ticks: {
@@ -177,7 +200,7 @@ const AtlasKindV1 = loomPlugin.thing("atlas", {
 /** Version 2 adds filtered search and shared saved views without changing any version-1 member's meaning. */
 const AtlasKindV2 = AtlasKindV1.evolve((e) =>
 	e
-		.args("search", BlockQuery)
+		.args("search", BlockQueryV2)
 		.args("neighborhood", NeighborhoodArgs)
 		.addState("savedViews", SavedViewsState)
 		.addMethod("saveView", SaveViewArgs, SaveViewResult)
@@ -217,22 +240,50 @@ export const CreateBlock = obj({
 	links: arr(obj({ toId: blockId, rel: str({ pattern: "^[a-z][a-z0-9_]{0,39}$" }) }), { max: 50 }),
 });
 const existing = { machine: MachineId, blockId, expectedUpdatedAt: int({ min: 0 }) };
-export const UpdateBlock = obj({ ...content, ...existing });
+const UpdateBlockV3 = obj({ ...content, ...existing });
+/** `status` opens or closes a question; left out, it stays as it is. */
+export const UpdateBlock = obj({ ...content, ...existing, status: opt(questionStatus) });
 export const ArchiveBlock = obj({ ...existing, archived: bool() });
 const AtlasKindV3 = AtlasKindV2.evolve((e) =>
 	e
-		.addMethod("createBlock", CreateBlock, BlockSummary)
-		.addMethod("updateBlock", UpdateBlock, BlockSummary)
-		.addMethod("archiveBlock", ArchiveBlock, BlockSummary)
+		.addMethod("createBlock", CreateBlock, BlockSummaryV1)
+		.addMethod("updateBlock", UpdateBlockV3, BlockSummaryV1)
+		.addMethod("archiveBlock", ArchiveBlock, BlockSummaryV1)
 		.changeTick("edit", {
 			gives: ["read", "configure", "saveView", "deleteView", "createBlock", "updateBlock", "archiveBlock"],
 		}),
 );
 
-export const AtlasKind = AtlasKindV3.evolve((e) =>
+const AtlasKindV4 = AtlasKindV3.evolve((e) =>
 	e
 		.addMethod("relations", obj({}), arr(str()))
 		.changeTick("read", { gives: ["machine", "health", "search", "neighborhood", "savedViews", "relations"] }),
+);
+
+const link = { fromId: blockId, toId: blockId, rel: str({ pattern: "^[a-z][a-z0-9_]{0,39}$" }) };
+/** `edge` is the link to replace or remove, `link` the one to have instead: give either or both. */
+export const EditLink = obj({
+	machine: MachineId,
+	edge: opt(obj({ id: str({ min: 1, max: 200 }), fromId: blockId, toId: blockId, rel: str({ min: 1, max: 100 }) })),
+	link: opt(obj(link)),
+});
+
+const AtlasKindV5 = AtlasKindV4.evolve((e) =>
+	e.addMethod("editLink", EditLink, obj({})).changeTick("edit", {
+		gives: ["read", "configure", "saveView", "deleteView", "createBlock", "updateBlock", "archiveBlock", "editLink"],
+	}),
+);
+
+/** Version 6 carries a question's open or answered status, and can filter by it and change it. */
+export const AtlasKind = AtlasKindV5.evolve((e) =>
+	e
+		.args("search", BlockQuery)
+		.result("search", arr(BlockSummary))
+		.result("neighborhood", NeighborhoodResult)
+		.result("createBlock", BlockSummary)
+		.args("updateBlock", UpdateBlock)
+		.result("updateBlock", BlockSummary)
+		.result("archiveBlock", BlockSummary),
 );
 
 export type AtlasId = IdOf<typeof AtlasKind>;

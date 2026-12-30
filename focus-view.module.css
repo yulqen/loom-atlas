@@ -309,6 +309,36 @@
 	paint-order: stroke;
 }
 
+.editableEdge {
+	cursor: pointer;
+	text-decoration: underline dotted;
+}
+
+.editableEdge:hover,
+.editableEdge:focus-visible {
+	fill: var(--semantic-color-text-primary);
+	text-decoration-style: solid;
+}
+
+.status {
+	display: inline-block;
+	padding: 0 0.4rem;
+	border: 1px solid currentcolor;
+	border-radius: 1rem;
+	font-size: 0.8125rem;
+	font-weight: 600;
+	line-height: 1.4;
+}
+
+.status[data-status="open"] {
+	color: var(--semantic-color-text-primary);
+	border-style: dashed;
+}
+
+.status[data-status="answered"] {
+	color: var(--semantic-color-text-secondary);
+}
+
 .mobileFocus {
 	display: none;
 }
@@ -548,7 +578,15 @@
 .linkRow span {
 	flex: 1;
 }
+.pickerRow {
+	display: flex;
+	gap: 0.5rem;
+}
+.editor .pickerRow select {
+	width: auto;
+}
 .choices {
+	flex-shrink: 0;
 	max-height: 14rem;
 	overflow: auto;
 }

@@ -26,6 +26,9 @@ import {
 import {
 	AtlasKind,
 	AtlasView,
+	type BlockSummary,
+	type NeighborhoodResult,
+	type NeighborSummary,
 	type RevisionResult,
 	type SavedView,
 	type SavedViewId,
@@ -34,7 +37,7 @@ import {
 	StoredMachine,
 } from "./contract.ts";
 import { filterNeighborhood, normalizeFilters } from "./filters.ts";
-import { loomBlocks, loomHealth, loomNeighborhood, loomRelations, writeBlock } from "./loom.ts";
+import { loomBlocks, loomHealth, loomNeighborhood, loomRelations, writeBlock, writeLink } from "./loom.ts";
 import { loomPlugin } from "./plugin.ts";
 
 const AtlasMachine = loomPlugin.thingValue(AtlasKind, "machine", {
@@ -53,18 +56,48 @@ export default defineFacet((host) => {
 	serveAtlas(host);
 });
 
+type Summary = Static<typeof BlockSummary>;
+const olderBlock = ({ status: _status, ...block }: Summary) => block;
+const olderNeighbor = ({ block, ...neighbor }: Static<typeof NeighborSummary>) => ({
+	...neighbor,
+	block: olderBlock(block),
+});
+const olderSearch = {
+	args: <T>(old: T) => old,
+	result: (current: Summary[]) => current.map(olderBlock),
+};
+const olderNeighborhood = {
+	result: (current: Static<typeof NeighborhoodResult>) => ({
+		...current,
+		block: olderBlock(current.block),
+		incoming: current.incoming.map(olderNeighbor),
+		outgoing: current.outgoing.map(olderNeighbor),
+		openQuestions: current.openQuestions.map(olderBlock),
+		secondHop: current.secondHop.map(olderBlock),
+	}),
+};
+/** Version 1's neighborhood arguments had no filters; later versions' are today's. */
+const firstNeighborhood = { ...olderNeighborhood, args: <T>(old: T) => old };
+const olderMethods = {
+	search: olderSearch,
+	neighborhood: olderNeighborhood,
+	createBlock: { result: olderBlock },
+	updateBlock: { args: <T>(old: T) => old, result: olderBlock },
+	archiveBlock: { result: olderBlock },
+};
+
 function serveAtlas(host: Parameters<typeof thingServer>[0]): void {
 	thingServer(host, AtlasKind, {
 		policy: { restrict: {} },
 		values: [AtlasMachine, AtlasSavedViews],
-		// Version 2 only widened search and neighborhood with optional filters; version-1 arguments pass through.
+		// Versions only widened arguments with optional fields, so older ones pass through. Their answers drop the
+		// question status version 6 added.
 		accepts: {
-			1: {
-				methods: {
-					search: { args: (old) => old },
-					neighborhood: { args: (old) => old },
-				},
-			},
+			1: { methods: { search: olderSearch, neighborhood: firstNeighborhood } },
+			2: { methods: { search: olderSearch, neighborhood: olderNeighborhood } },
+			3: { methods: olderMethods },
+			4: { methods: olderMethods },
+			5: { methods: olderMethods },
 		},
 		implement: ({ thing, workspace, caller, self }) => {
 			const stored = AtlasMachine.at(self, thing);
@@ -86,6 +119,10 @@ function serveAtlas(host: Parameters<typeof thingServer>[0]): void {
 				createBlock: write,
 				updateBlock: write,
 				archiveBlock: write,
+				editLink: async (input, ctx) => {
+					if (input.machine !== machine()) throw invalid("args", "The Atlas Machine changed. Reload this Atlas.");
+					return writeLink(await fetcher(ctx), input, ctx.abortSignal);
+				},
 				machine: () => stored.value,
 				savedViews: () => saved.value,
 				relations: async (_args, ctx) => loomRelations(await fetcher(ctx), ctx.abortSignal),

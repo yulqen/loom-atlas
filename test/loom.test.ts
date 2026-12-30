@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import type { MachineFetch, MachineId } from "@earendil-works/pi-roam/v1/environments";
-import { loomBlocks, loomHealth, loomNeighborhood, loomRelations, probeLoomEvents, writeBlock } from "../loom.ts";
+import {
+	loomBlocks,
+	loomHealth,
+	loomNeighborhood,
+	loomRelations,
+	probeLoomEvents,
+	writeBlock,
+	writeLink,
+} from "../loom.ts";
 
 // The base the client builds its URLs on, whatever port the environment names.
 const base = `http://127.0.0.1:${process.env.LEMON_LOOM_PORT ?? "8788"}`;
@@ -166,6 +174,7 @@ it("reads a neighborhood with its blocks and typed edges", async () => {
 					title: "Three",
 					body: "Three body",
 					tags: [],
+					status: "open",
 				},
 			},
 		],
@@ -263,4 +272,57 @@ it("uses unfiltered Loom stats for all relationship names, not just the focused 
 		return Response.json({ blocks: 12, edgesByRel: { mentions: 12, about: 2, custom_link: 1 } });
 	};
 	assert.deepEqual(await loomRelations(fetcher), ["about", "custom_link", "mentions"]);
+});
+
+it("replaces a link by creating the new one, with its note, before deleting the old one", async () => {
+	const edge = { id: "edg_old", fromId: "blk_a", toId: "blk_b", rel: "related_to" };
+	const calls: string[] = [];
+	const fetcher: MachineFetch = async (input, init) => {
+		const url = new URL(String(input));
+		const method = init?.method ?? "GET";
+		calls.push(`${method} ${url.pathname}`);
+		if (method === "GET")
+			return Response.json(url.searchParams.get("rel") === "related_to" ? [{ ...edge, note: "why" }] : []);
+		if (method === "DELETE") return Response.json({ ok: true });
+		assert.deepEqual(JSON.parse(String(init?.body)), { fromId: "blk_a", toId: "blk_b", rel: "answers", note: "why" });
+		return Response.json({ id: "edg_new", fromId: "blk_a", toId: "blk_b", rel: "answers", note: "why" });
+	};
+	const machine = "machine" as MachineId;
+	await writeLink(fetcher, { machine, edge, link: { fromId: "blk_a", toId: "blk_b", rel: "answers" } });
+	assert.deepEqual(calls, ["GET /api/edges", "GET /api/edges", "POST /api/edges", "DELETE /api/edges/edg_old"]);
+	calls.length = 0;
+	await assert.rejects(writeLink(fetcher, { machine, edge: { ...edge, id: "edg_stale" } }));
+	await assert.rejects(writeLink(fetcher, { machine, link: edge }));
+	assert.deepEqual(calls, ["GET /api/edges", "GET /api/edges"]);
+});
+
+it("reads a question’s status, filters by it, and patches it without resending an unchanged kind", async () => {
+	const wire = { id: "blk_q", kind: "question", space: "general", title: "Q", body: "", tags: [], updatedAt: 5 };
+	let asked = "";
+	let patch: unknown;
+	const fetcher: MachineFetch = async (input, init) => {
+		asked = String(input);
+		if (init?.method === "PATCH") patch = JSON.parse(String(init.body));
+		const block = { ...wire, props: { status: "resolved" } };
+		return Response.json(new URL(asked).pathname === "/api/blocks" ? [wire, block] : block);
+	};
+	const found = await loomBlocks(fetcher, { kind: "question", status: "open" });
+	assert.deepEqual(
+		found.map((block) => block.status),
+		["open", "answered"],
+	);
+	assert.equal(new URL(asked).searchParams.get("status"), "open");
+	const update = {
+		machine: "machine" as MachineId,
+		blockId: "blk_q",
+		expectedUpdatedAt: 5,
+		title: "Q",
+		body: "",
+		kind: "question" as const,
+		tags: [],
+	};
+	await writeBlock(fetcher, { ...update, status: "answered" });
+	assert.deepEqual(patch, { title: "Q", body: "", addTags: [], removeTags: [] });
+	await writeBlock(fetcher, { ...update, status: "open" });
+	assert.deepEqual(patch, { title: "Q", body: "", propsPatch: { status: "open" }, addTags: [], removeTags: [] });
 });

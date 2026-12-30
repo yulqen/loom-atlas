@@ -23,6 +23,20 @@ Loom creates the block and all links together. Atlas opens the new block; active
 search and neighborhoods. **Undo delete** restores the most recently archived block and its links while this
 Atlas stays open. Archiving clears pins, which Undo does not restore. No permanent block deletion API is available.
 
+## Editing links
+
+On the canvas, click a relationship label to change its type, reverse its direction or remove it (**Edit link** in
+the phone lists). **Add link** connects the focused block to an existing one. A block’s **Edit** dialog lists all its
+links and adds, changes or removes them, so any two blocks can be linked, whether or not either is focused. Those
+link changes save immediately, apart from the block’s own fields. Loom cannot update a link in place, so
+Atlas creates the new one, keeping the note, and then deletes the old one.
+
+## Questions
+
+Question blocks show **open** or **answered**. Loom marks one answered when an `answers` link points to it, and reopens
+it when the last one is removed; a question’s **Edit** dialog also sets it by hand. A search with Kind `question` can
+be narrowed by status; saved views don’t keep that choice. This needs a Loom with the question lifecycle.
+
 ## Current slice
 
 - An **Atlas** thing with a Machine picker for creation and Settings.

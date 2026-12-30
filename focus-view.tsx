@@ -34,7 +34,9 @@ import { filterNeighborhood } from "./filters.ts";
 import { type LayoutNode, layoutFocus } from "./focus-layout.ts";
 import type { FocusMode } from "./focus-route.ts";
 import styles from "./focus-view.module.css";
+import { type LinkDraft, LinkEditor } from "./link-editor.tsx";
 import { messages } from "./messages.ts";
+import { QuestionStatus } from "./question-status.tsx";
 import { BlockTimestamps } from "./timestamps.tsx";
 import {
 	blockTitle,
@@ -82,6 +84,7 @@ function Explorer({ held, workspace, route }: ScreenProps) {
 	};
 	const [editor, setEditor] = useState<{ mode: EditorMode; block: Block | undefined }>();
 
+	const [linking, setLinking] = useState<LinkDraft>();
 	const [archived, setArchived] = useState<Static<typeof BlockSummary>>();
 	const [feedback, setFeedback] = useState<string>();
 	const request = useRef(0);
@@ -188,6 +191,13 @@ function Explorer({ held, workspace, route }: ScreenProps) {
 			setFeedback(t("blockCreated"));
 		}
 		void runSearch(draft);
+	};
+	const linkSaved = () => {
+		setLinking(undefined);
+		setReloadKey((key) => key + 1);
+		setFeedback(t("linkSaved"));
+		// Loom opens and closes questions as `answers` links come and go.
+		if (results !== null) void runSearch(draft);
 	};
 	const undo = async () => {
 		const machine = held.data.machine;
@@ -319,7 +329,11 @@ function Explorer({ held, workspace, route }: ScreenProps) {
 					defaultSpace={draft.space}
 					onClose={() => setEditor(undefined)}
 					onDone={finishWrite}
+					onLinked={linkSaved}
 				/>
+			) : null}
+			{edit && linking ? (
+				<LinkEditor held={held} draft={linking} onClose={() => setLinking(undefined)} onDone={linkSaved} />
 			) : null}
 			<CardEditing.Provider
 				value={edit ? { held, show: (mode, block) => setEditor({ mode, block }), saved: inlineSaved } : undefined}
@@ -335,7 +349,8 @@ function Explorer({ held, workspace, route }: ScreenProps) {
 										<button type="button" className={styles.resultButton} onClick={() => open(block.id)}>
 											<span className={styles.resultTitle}>{blockTitle(block, t("untitled"))}</span>
 											<span className={styles.meta}>
-												{block.kind} · {block.space} {block.tags.map((tag) => `#${tag}`).join(" ")}
+												{block.kind} <QuestionStatus block={block} /> · {block.space}{" "}
+												{block.tags.map((tag) => `#${tag}`).join(" ")}
 											</span>
 											<span className={styles.resultBody}>{block.body}</span>
 											<BlockTimestamps block={block} />
@@ -363,6 +378,11 @@ function Explorer({ held, workspace, route }: ScreenProps) {
 							<Button hierarchy="tertiary" onClick={toggleCanvas}>
 								{maximised ? t("restoreCanvas") : t("maximiseCanvas")}
 							</Button>
+							{edit && focus ? (
+								<Button hierarchy="tertiary" onClick={() => setLinking({ from: focus })}>
+									{t("addLink")}
+								</Button>
+							) : null}
 						</div>
 						{neighborhood === null && action.pending ? <Text>{t("loadingNeighborhood")}</Text> : null}
 						{neighborhood !== null ? (
@@ -377,6 +397,7 @@ function Explorer({ held, workspace, route }: ScreenProps) {
 								onRectCommit={updateRect}
 								onOpen={open}
 								onCreate={edit ? () => setEditor({ mode: "create", block: focus }) : undefined}
+								onEditLink={edit ? setLinking : undefined}
 							/>
 						) : null}
 					</>
@@ -397,6 +418,7 @@ function Neighborhood({
 	onRectCommit,
 	onOpen,
 	onCreate,
+	onEditLink,
 }: {
 	readonly neighborhood: Static<typeof NeighborhoodResult>;
 	readonly filters: Static<typeof AtlasFilters>;
@@ -408,6 +430,7 @@ function Neighborhood({
 	readonly onOpen: (id: string) => void;
 	/** Present for editors: a click on empty canvas starts a new block. */
 	readonly onCreate: (() => void) | undefined;
+	readonly onEditLink: ((draft: LinkDraft) => void) | undefined;
 }) {
 	const { t } = useMessages(messages);
 	// A drag that starts on a card and ends on empty canvas also clicks the SVG, so the press must start there too.
@@ -435,17 +458,21 @@ function Neighborhood({
 		() => [
 			...positioned.incoming.map((node, index) => ({
 				...curveBetween(node, positioned.center),
-				id: filtered.incoming[index]!.edge.id,
-				rel: filtered.incoming[index]!.edge.rel,
+				neighbor: filtered.incoming[index]!,
 			})),
 			...positioned.outgoing.map((node, index) => ({
 				...curveBetween(positioned.center, node),
-				id: filtered.outgoing[index]!.edge.id,
-				rel: filtered.outgoing[index]!.edge.rel,
+				neighbor: filtered.outgoing[index]!,
 			})),
 		],
 		[filtered, positioned],
 	);
+	const editLink =
+		onEditLink &&
+		(({ edge, direction, block }: Static<typeof NeighborSummary>) => {
+			const [from, to] = direction === "in" ? [block, neighborhood.block] : [neighborhood.block, block];
+			onEditLink({ edge, from, to });
+		});
 	const arrow = `loom-arrow-${useId().replaceAll(":", "")}`;
 	const hidden = layout.hiddenIncoming + layout.hiddenOutgoing;
 	return (
@@ -453,7 +480,7 @@ function Neighborhood({
 			<div className={styles.focusHeading}>
 				<h2>{blockTitle(neighborhood.block, t("untitled"))}</h2>
 				<p className={styles.meta}>
-					{neighborhood.block.kind} · {neighborhood.block.space}{" "}
+					{neighborhood.block.kind} <QuestionStatus block={neighborhood.block} /> · {neighborhood.block.space}{" "}
 					{neighborhood.block.tags.map((tag) => `#${tag}`).join(" ")}
 				</p>
 			</div>
@@ -480,12 +507,33 @@ function Neighborhood({
 						<path d="M 0 0 L 8 4 L 0 8 z" className={styles.arrow} />
 					</marker>
 				</defs>
-				{edges.map((edge) => (
-					<g key={edge.id} data-atlas-edge={edge.id}>
-						<path d={edge.d} className={styles.edge} markerEnd={`url(#${arrow})`} />
-						<text x={edge.labelX} y={edge.labelY} textAnchor="middle" className={styles.edgeLabel}>
-							{edge.rel}
-						</text>
+				{edges.map(({ neighbor, d, labelX, labelY }) => (
+					<g key={neighbor.edge.id} data-atlas-edge={neighbor.edge.id}>
+						<path d={d} className={styles.edge} markerEnd={`url(#${arrow})`} />
+						{editLink ? (
+							// biome-ignore lint/a11y/useSemanticElements: an SVG label can't be a button element
+							<text
+								x={labelX}
+								y={labelY}
+								textAnchor="middle"
+								className={`${styles.edgeLabel} ${styles.editableEdge}`}
+								role="button"
+								tabIndex={0}
+								aria-label={`${t("editLink")}: ${neighbor.edge.rel}`}
+								onClick={() => editLink(neighbor)}
+								onKeyDown={(event) => {
+									if (event.key !== "Enter" && event.key !== " ") return;
+									event.preventDefault();
+									editLink(neighbor);
+								}}
+							>
+								{neighbor.edge.rel}
+							</text>
+						) : (
+							<text x={labelX} y={labelY} textAnchor="middle" className={styles.edgeLabel}>
+								{neighbor.edge.rel}
+							</text>
+						)}
 					</g>
 				))}
 				<BlockNode
@@ -526,8 +574,20 @@ function Neighborhood({
 			) : null}
 
 			<div className={styles.lists} data-atlas-lists>
-				<NeighborList title={t("incoming")} neighbors={filtered.incoming} empty={t("noIncoming")} onOpen={onOpen} />
-				<NeighborList title={t("outgoing")} neighbors={filtered.outgoing} empty={t("noOutgoing")} onOpen={onOpen} />
+				<NeighborList
+					title={t("incoming")}
+					neighbors={filtered.incoming}
+					empty={t("noIncoming")}
+					onOpen={onOpen}
+					onEditLink={editLink}
+				/>
+				<NeighborList
+					title={t("outgoing")}
+					neighbors={filtered.outgoing}
+					empty={t("noOutgoing")}
+					onOpen={onOpen}
+					onEditLink={editLink}
+				/>
 			</div>
 
 			{filtered.openQuestions.length > 0 ? (
@@ -538,6 +598,9 @@ function Neighborhood({
 							<li key={block.id}>
 								<button type="button" className={styles.resultButton} onClick={() => onOpen(block.id)}>
 									<span className={styles.resultTitle}>{blockTitle(block, t("untitled"))}</span>
+									<span className={styles.meta}>
+										<QuestionStatus block={block} />
+									</span>
 									<span className={styles.resultBody}>{block.body}</span>
 									<BlockTimestamps block={block} />
 								</button>
@@ -567,7 +630,8 @@ function Neighborhood({
 									>
 										<span className={styles.resultTitle}>{blockTitle(block, t("untitled"))}</span>
 										<span className={styles.meta}>
-											{relations.length === 0 ? block.kind : relations.join(", ")}
+											{relations.length === 0 ? block.kind : relations.join(", ")}{" "}
+											<QuestionStatus block={block} />
 										</span>
 										<span className={styles.resultBody}>{block.body}</span>
 										<BlockTimestamps block={block} />
@@ -739,11 +803,13 @@ function NeighborList({
 	neighbors,
 	empty,
 	onOpen,
+	onEditLink,
 }: {
 	readonly title: string;
 	readonly neighbors: readonly Static<typeof NeighborSummary>[];
 	readonly empty: string;
 	readonly onOpen: (id: string) => void;
+	readonly onEditLink: ((neighbor: Static<typeof NeighborSummary>) => void) | undefined;
 }) {
 	const { t } = useMessages(messages);
 	return (
@@ -761,12 +827,17 @@ function NeighborList({
 						>
 							<span className={styles.resultTitle}>{blockTitle(neighbor.block, t("untitled"))}</span>
 							<span className={styles.meta}>
-								{neighbor.edge.rel} · {neighbor.block.kind}
+								{neighbor.edge.rel} · {neighbor.block.kind} <QuestionStatus block={neighbor.block} />
 							</span>
 							<span className={styles.resultBody}>{neighbor.block.body}</span>
 							<BlockTimestamps block={neighbor.block} />
 						</button>
 						<CardActions block={neighbor.block} />
+						{onEditLink ? (
+							<Button hierarchy="tertiary" onClick={() => onEditLink(neighbor)}>
+								{t("editLink")}
+							</Button>
+						) : null}
 					</li>
 				))}
 			</ul>

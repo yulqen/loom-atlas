@@ -54,6 +54,22 @@ export function FilterControls({
 				<FilterField label={t("kind")} value={draft.kind} placeholder={t("kindPlaceholder")}>
 					{(value) => onChange({ ...draft, kind: value })}
 				</FilterField>
+				{draft.kind.trim() === "question" ? (
+					<label className={styles.filterField}>
+						<span>{t("questionStatus")}</span>
+						<select
+							aria-label={t("questionStatus")}
+							value={draft.status}
+							onChange={(event) =>
+								onChange({ ...draft, status: event.currentTarget.value as ExplorerDraft["status"] })
+							}
+						>
+							<option value="">{t("anyStatus")}</option>
+							<option value="open">{t("statusOpen")}</option>
+							<option value="answered">{t("statusAnswered")}</option>
+						</select>
+					</label>
+				) : null}
 				<FilterField label={t("tags")} value={draft.tagsText} placeholder={t("tagsPlaceholder")}>
 					{(value) => onChange({ ...draft, tagsText: value })}
 				</FilterField>

@@ -2,6 +2,8 @@
 
 ### Added
 
+- Atlas v6: show, filter and set whether a question is open or answered; suggest the `answers` relationship.
+- Atlas v5: add links between existing blocks, and change, reverse or remove links, on the canvas or in a block’s Edit dialog.
 - Click empty canvas to create a block linked to the focused one, also while maximised.
 - Atlas v4: choose existing relationship types from Loom’s graph statistics or enter a custom one per link.
 - Atlas v3: edit blocks, create blocks with typed outgoing links, and archive with confirmation and undo.
