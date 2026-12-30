@@ -31,9 +31,15 @@ let children = new Map<string, Child[]>();
 let revisions = new Map<string, number>();
 let counter = 0;
 let associations: Edge[] = [];
+let canSplit = true;
+
+export async function setSplitSupport(supported: boolean) {
+	canSplit = supported;
+}
 
 export async function resetLoom(): Promise<void> {
 	counter = 0;
+	canSplit = true;
 	associations = [];
 	blocks = new Map();
 	children = new Map();
@@ -205,6 +211,7 @@ export async function startLoom(): Promise<void> {
 				response.end(
 					JSON.stringify({
 						parent,
+						...(canSplit ? { canSplit: true } : {}),
 						parentRevision: revisions.get(parentId) ?? 0,
 						children: page.map(presentChild),
 						...(hasMore && last?.structuralEdge.position !== undefined
@@ -228,13 +235,13 @@ export async function startLoom(): Promise<void> {
 					return;
 				}
 				const input = await readJson(request);
+				if (input.expectedParentRevision !== (revisions.get(parentId) ?? 0)) {
+					response.statusCode = 409;
+					response.end(JSON.stringify({ error: "stale revision" }));
+					return;
+				}
 				const id = `blk_new_${++counter}`;
-				const created = block(
-					id,
-					input.block.kind,
-					input.block.title || input.block.body,
-					input.space?.trim() || parent.space,
-				);
+				const created = block(id, input.block.kind, input.block.title ?? "", input.space?.trim() || parent.space);
 				created.body = input.block.body ?? "";
 				created.tags = input.block.tags ?? [];
 				created.props = input.block.props ?? {};
@@ -248,6 +255,15 @@ export async function startLoom(): Promise<void> {
 					position: 0,
 				};
 				const item: Child = { block: created, structuralEdge: edge, overlays: [], childRevision: 1 };
+				for (const link of input.block.links ?? []) {
+					associations.push({
+						id: `edg_link_${++counter}`,
+						fromId: id,
+						toId: link.toId,
+						rel: link.rel,
+						note: link.note ?? "",
+					});
+				}
 				for (const overlay of input.overlays ?? []) {
 					const childToParent = (overlay.direction ?? "child_to_parent") === "child_to_parent";
 					item.overlays.push({
@@ -262,6 +278,41 @@ export async function startLoom(): Promise<void> {
 				const parentRevision = bumpRevision(parentId);
 				response.statusCode = 201;
 				response.end(JSON.stringify({ structuralEdge: edge, childRevision: 1, parentRevision }));
+				return;
+			}
+			if (url.pathname === "/api/outline/split" && request.method === "POST" && canSplit) {
+				const input = await readJson(request);
+				const located = locate(input.structuralEdgeId);
+				const original = located?.item.block;
+				const parent = blocks.get(input.parentId);
+				if (
+					!located ||
+					!original ||
+					!parent ||
+					input.blockId !== original.id ||
+					located.parentId !== parent.id ||
+					input.expectedParentRevision !== revisions.get(parent.id) ||
+					input.expectedChildRevision !== revisions.get(original.id) ||
+					input.expectedUpdatedAt !== original.updatedAt ||
+					input.prefix + input.suffix !== original.body
+				) {
+					response.statusCode = 409;
+					response.end(JSON.stringify({ code: "revision_conflict", error: "split source changed" }));
+					return;
+				}
+				original.body = input.prefix;
+				original.updatedAt += 1;
+				const id = `blk_new_${++counter}`;
+				const created = block(id, "thought", "", parent.space);
+				created.body = input.suffix;
+				blocks.set(id, created);
+				revisions.set(id, 1);
+				const sibling = child(created, `edg_new_${counter}`, parent.id, 0);
+				insertChild(parent.id, sibling, { afterEdgeId: input.structuralEdgeId });
+				response.statusCode = 201;
+				response.end(
+					JSON.stringify({ original, sibling: presentChild(sibling), parentRevision: bumpRevision(parent.id) }),
+				);
 				return;
 			}
 			if (url.pathname === "/api/outline/move" && request.method === "POST") {
@@ -469,7 +520,11 @@ function child(item: Block, edgeId: string, parentId: string, position: number, 
 }
 
 function presentChild(item: Child) {
-	return { ...item, hasChildren: (children.get(item.block.id) ?? []).length > 0 };
+	return {
+		...item,
+		childRevision: revisions.get(item.block.id) ?? item.childRevision,
+		hasChildren: (children.get(item.block.id) ?? []).length > 0,
+	};
 }
 
 function allChildren(): Child[] {

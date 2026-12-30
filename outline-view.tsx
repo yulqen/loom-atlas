@@ -2,38 +2,31 @@
 // and explicit semantic overlays over the V9 Atlas contract.
 import { Button, Text } from "@earendil-works/elanor-react";
 import type { Static } from "@earendil-works/pi-roam/v1";
-import {
-	ErrorLine,
-	NotAvailable,
-	type ThingViewProps,
-	useAction,
-	useLinks,
-	useMessages,
-} from "@earendil-works/pi-roam/v1/web";
-import { type KeyboardEvent, useEffect, useEffectEvent, useMemo, useState } from "react";
+import { ErrorLine, NotAvailable, type ThingViewProps, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { type KeyboardEvent, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { type Block, BlockEditor, type Held } from "./block-editor.tsx";
 import {
 	type AtlasKind,
-	AtlasView,
 	BLOCK_KINDS,
 	type NeighborhoodResult,
-	type OutlineChildrenResult,
 	type OutlineChildSummary,
 	type OutlineEdgeSummary,
 } from "./contract.ts";
 import type { FocusMode } from "./focus-route.ts";
-import { inlineLinkTargets, stringifyInlineLink } from "./inline-links.ts";
+import { InlineLinkPicker, rankInlineTargets } from "./inline-link-picker.tsx";
+import { inlineLinkDraftAt, inlineLinkTargets, parseInlineLinks, stringifyInlineLink } from "./inline-links.ts";
 import { InlineText } from "./inline-text.tsx";
 import { BlockPicker, useRelations } from "./link-pickers.tsx";
 import { messages } from "./messages.ts";
 import styles from "./outline-view.module.css";
+import { type Page, projectChildren, useOutlineWriting } from "./outline-writing.ts";
 import { QuestionStatus } from "./question-status.tsx";
 import { blockTitle } from "./view-state.ts";
 
 export const OUTLINE_READ = ["machine"] as const;
 
-type ScreenProps = ThingViewProps<typeof AtlasKind, typeof OUTLINE_READ, FocusMode>;
-type Page = Static<typeof OutlineChildrenResult>;
+type ScreenProps = ThingViewProps<typeof AtlasKind, typeof OUTLINE_READ, FocusMode> & { onSwitch: () => void };
+
 type Child = Static<typeof OutlineChildSummary>;
 type Edge = Static<typeof OutlineEdgeSummary>;
 type Cursor = { afterPosition: number; afterEdgeId: string };
@@ -48,18 +41,17 @@ type Row = {
 };
 
 type PathEntry = { blockId: string; edgeId: string | undefined };
-type Creator = { parentId: string; afterEdgeId?: string; kind: string; title: string; body: string };
 
 function flattenRows(
 	parentId: string,
-	pages: Readonly<Record<string, Page>>,
+	children: ReadonlyMap<string, Child[]>,
 	expanded: ReadonlySet<string>,
 	path: PathEntry[],
 ): Row[] {
-	const page = pages[parentId];
+	const page = children.get(parentId);
 	if (!page || !expanded.has(parentId)) return [];
 	const rows: Row[] = [];
-	for (const child of page.children) {
+	for (const child of page) {
 		const cycle = path.some((entry) => entry.blockId === child.block.id);
 		const current = path[path.length - 1]!;
 		rows.push({
@@ -72,7 +64,7 @@ function flattenRows(
 		});
 		if (!cycle && expanded.has(child.block.id)) {
 			rows.push(
-				...flattenRows(child.block.id, pages, expanded, [
+				...flattenRows(child.block.id, children, expanded, [
 					...path,
 					{ blockId: child.block.id, edgeId: child.structuralEdge.id },
 				]),
@@ -86,9 +78,7 @@ export function OutlineScreen(props: ScreenProps) {
 	return <Outline key={props.held.data.machine} {...props} />;
 }
 
-function Outline({ held, workspace, thing, route }: ScreenProps) {
-	const links = useLinks();
-	const focusHref = links.href({ kind: "thing", workspace, thing }, { kind: "view", view: AtlasView });
+function Outline({ held, onSwitch, route }: ScreenProps) {
 	const read = held.can.read;
 	const edit = held.can.edit;
 	const machine = held.data.machine || undefined;
@@ -102,7 +92,10 @@ function Outline({ held, workspace, thing, route }: ScreenProps) {
 	const [loading, setLoading] = useState<ReadonlySet<string>>(new Set());
 	const [selectedEdgeId, setSelectedEdgeId] = useState<string>();
 	const [breadcrumbs, setBreadcrumbs] = useState<{ id: string; title: string }[]>([]);
-	const [creator, setCreator] = useState<Creator>();
+	const writing = useOutlineWriting(held, pages, setPages, setExpanded, setSelectedEdgeId, loading);
+	const [toolsEdge, setToolsEdge] = useState<string>();
+	const [waitingForWrite, setWaitingForWrite] = useState(false);
+	const [pendingMove, setPendingMove] = useState<{ key: string; outdent: boolean }>();
 	const [overlayRow, setOverlayRow] = useState<Row>();
 	const [associationRow, setAssociationRow] = useState<Row>();
 	const [associationsEdgeId, setAssociationsEdgeId] = useState<string>();
@@ -114,6 +107,16 @@ function Outline({ held, workspace, thing, route }: ScreenProps) {
 	const [quickResults, setQuickResults] = useState<Block[]>();
 	const [quickKind, setQuickKind] = useState<string>("thought");
 	const [resolvedTitles, setResolvedTitles] = useState<ReadonlyMap<string, string>>(new Map());
+	const [linkPicker, setLinkPicker] = useState<{
+		edgeId: string;
+		start: number;
+		query: string;
+		results: Block[];
+		selected: number;
+		loading: boolean;
+		error?: string;
+	}>();
+	const linkSearch = useRef(0);
 
 	const loadParent = useEffectEvent(async (parentId: string, append = false, cursor?: Cursor) => {
 		if (!read) return undefined;
@@ -153,10 +156,12 @@ function Outline({ held, workspace, thing, route }: ScreenProps) {
 		setRootInput(rootId ?? "");
 		setPages({});
 		setSelectedEdgeId(undefined);
-		setCreator(undefined);
+		setToolsEdge(undefined);
+		setAssociationRow(undefined);
 		setOverlayRow(undefined);
 		setAssociationsEdgeId(undefined);
 		setResolvedTitles(new Map());
+		setLinkPicker(undefined);
 		setExpanded(new Set(rootId ? [rootId] : []));
 		if (rootId) void loadParent(rootId);
 	}, [rootId]);
@@ -167,9 +172,10 @@ function Outline({ held, workspace, thing, route }: ScreenProps) {
 	});
 
 	const ensurePage = useEffectEvent(async (parentId: string) => pages[parentId] ?? loadParent(parentId));
+	const children = useMemo(() => projectChildren(pages, writing.entries), [pages, writing.entries]);
 	const rows = useMemo(
-		() => (rootId ? flattenRows(rootId, pages, expanded, [{ blockId: rootId, edgeId: undefined }]) : []),
-		[rootId, pages, expanded],
+		() => (rootId ? flattenRows(rootId, children, expanded, [{ blockId: rootId, edgeId: undefined }]) : []),
+		[rootId, children, expanded],
 	);
 	const rootPage = rootId ? pages[rootId] : undefined;
 	const untitled = t("untitled");
@@ -207,9 +213,62 @@ function Outline({ held, workspace, thing, route }: ScreenProps) {
 		void resolveTitles(inlineTargetIds);
 	}, [inlineTargetIds]);
 
+	// A Tab pressed during an autosave needs the server edge and its new
+	// revision. Resolve by the stable editor key, not the provisional edge id.
+	const finishMove = useEffectEvent(() => {
+		if (!pendingMove) return;
+		setPendingMove(undefined);
+		const row = rows.find(({ child }) => child.structuralEdge.id === writing.active);
+		if (!row) return;
+		const id = row.child.structuralEdge.id;
+		if ((writing.keys[id] ?? id) === pendingMove.key && !writing.entries.some((e) => e.id === id))
+			void moveRow(row, pendingMove.outdent ? "outdent" : "indent");
+	});
+	useEffect(() => {
+		if (writing.failed) setPendingMove(undefined);
+		if (writing.dirty || action.pending) return;
+		setWaitingForWrite(false);
+		if (pendingMove) finishMove();
+	}, [pendingMove, writing.dirty, writing.failed, action.pending]);
+
+	const pickerEdgeId = linkPicker?.edgeId;
+	const pickerStart = linkPicker?.start;
+	const pickerQuery = linkPicker?.query;
+	const searchInlineLinks = useEffectEvent(async (edgeId: string, start: number, query: string, sequence: number) => {
+		if (!read) return;
+		const result = await lookup.overlap((ctx) =>
+			read.search({ ...(query.trim() ? { query: query.trim() } : {}), limit: 20 }, ctx),
+		);
+		if (sequence !== linkSearch.current) return;
+		setLinkPicker((current) => {
+			if (!current || current.edgeId !== edgeId || current.start !== start || current.query !== query)
+				return current;
+			return result.kind === "done"
+				? {
+						...current,
+						results: rankInlineTargets(result.value, query),
+						selected: Math.min(current.selected, Math.max(0, result.value.length - 1)),
+						loading: false,
+						error: undefined,
+					}
+				: { ...current, results: [], loading: false, error: result.error };
+		});
+	});
+	useEffect(() => {
+		if (pickerEdgeId === undefined || pickerStart === undefined || pickerQuery === undefined || !read) return;
+		const sequence = ++linkSearch.current;
+		const timer = setTimeout(() => void searchInlineLinks(pickerEdgeId, pickerStart, pickerQuery, sequence), 120);
+		return () => clearTimeout(timer);
+	}, [pickerEdgeId, pickerStart, pickerQuery, read]);
+
+	useEffect(() => {
+		if (pickerEdgeId !== undefined && writing.active !== pickerEdgeId) setLinkPicker(undefined);
+	}, [writing.active, pickerEdgeId]);
+
 	if (!read) return <NotAvailable />;
 
 	const openRoot = (id: string, push: boolean) => {
+		if (writing.dirty) return;
 		const cleaned = id.trim();
 		if (!cleaned) return;
 		if (push && rootId) {
@@ -222,6 +281,7 @@ function Outline({ held, workspace, thing, route }: ScreenProps) {
 	};
 
 	const back = () => {
+		if (writing.dirty) return;
 		const previous = breadcrumbs[breadcrumbs.length - 1];
 		if (!previous) return;
 		setBreadcrumbs((current) => current.slice(0, -1));
@@ -236,41 +296,46 @@ function Outline({ held, workspace, thing, route }: ScreenProps) {
 			else next.add(id);
 			return next;
 		});
-		if (!pages[id]) void loadParent(id);
+		if (!pages[id] && !loading.has(id)) void loadParent(id);
 	};
 
-	const startCreate = (parentId: string, afterEdgeId?: string) => {
-		setCreator({ parentId, ...(afterEdgeId ? { afterEdgeId } : {}), kind: "thought", title: "", body: "" });
+	const startChild = (parentId: string) => {
+		if (!edit || !machine) return;
+		writing.start({ parentId, placement: { position: "end" } });
+		if (!pages[parentId] && !loading.has(parentId)) void loadParent(parentId);
 	};
 
-	const submitCreate = async () => {
-		if (!edit || !machine || !creator || action.pending) return;
-		const page = await ensurePage(creator.parentId);
-		if (!page) return;
-		const result = await action.run((ctx) =>
-			edit.createOutlineChild(
-				{
-					machine,
-					parentId: creator.parentId,
-					expectedParentRevision: page.parentRevision,
-					placement: creator.afterEdgeId ? { afterEdgeId: creator.afterEdgeId } : { position: "end" },
-					block: {
-						kind: creator.kind as (typeof BLOCK_KINDS)[number],
-						title: creator.title,
-						body: creator.body,
-						tags: [],
-					},
-					space: "",
-				},
-				ctx,
-			),
-		);
-		if (result.kind !== "done") return;
-		setSelectedEdgeId(result.value.structuralEdge?.id);
-		setCreator(undefined);
-		setExpanded((current) => new Set(current).add(creator.parentId));
-		setNotice(t("outlineCreated"));
-		await refresh();
+	const previousSibling = (row: Row) => {
+		const siblings = children.get(row.parentId) ?? [];
+		return siblings[siblings.indexOf(row.child) - 1];
+	};
+
+	const startSibling = (row: Row, before = false) => {
+		if (!edit || !machine) return;
+		const anchor = before ? previousSibling(row) : row.child;
+		writing.start({
+			parentId: row.parentId,
+			placement: anchor ? { afterEdgeId: anchor.structuralEdge.id } : { position: "start" },
+		});
+	};
+
+	const shiftDraft = (row: Row, outdent: boolean) => {
+		const id = row.child.structuralEdge.id;
+		if (outdent) {
+			if (row.grandparentId && row.parentEdgeId) {
+				writing.relocate(id, { parentId: row.grandparentId, placement: { afterEdgeId: row.parentEdgeId } });
+			} else setNotice(t("cannotOutdent"));
+			return;
+		}
+		const previous = previousSibling(row);
+		if (!previous) {
+			setNotice(t("noPreviousSibling"));
+			return;
+		}
+		const parentId = previous.block.id;
+		writing.relocate(id, { parentId, placement: { position: "end" } });
+		if (!pages[parentId] && !loading.has(parentId) && !writing.entries.some((e) => e.id === parentId))
+			void loadParent(parentId);
 	};
 
 	const moveRow = async (row: Row, direction: "indent" | "outdent") => {
@@ -433,7 +498,7 @@ function Outline({ held, workspace, thing, route }: ScreenProps) {
 	};
 
 	const submitQuickCapture = async () => {
-		if (!edit || !machine || action.pending || !quickText.trim()) return;
+		if (!edit || !machine || action.pending || writing.dirty || !quickText.trim()) return;
 		const targets = inlineLinkTargets(quickText);
 		const result = await action.run((ctx) =>
 			edit.createBlock(
@@ -456,28 +521,144 @@ function Outline({ held, workspace, thing, route }: ScreenProps) {
 		route.go({ blockId: result.value.id });
 	};
 
-	const rowKeyDown = (event: KeyboardEvent<HTMLDivElement>, row: Row) => {
-		if (event.target !== event.currentTarget) return;
-		if (event.key === "Enter") {
+	const updateLinkPicker = (edgeId: string, body: string, caret: number) => {
+		const draft = inlineLinkDraftAt(body, caret);
+		if (!draft) {
+			setLinkPicker(undefined);
+			return;
+		}
+		setLinkPicker((current) =>
+			current?.edgeId === edgeId && current.start === draft.start && current.query === draft.query
+				? current
+				: { edgeId, start: draft.start, query: draft.query, results: [], selected: 0, loading: true },
+		);
+	};
+
+	const pickInlineLink = (target: Block) => {
+		if (!linkPicker) return;
+		const row = rows.find((candidate) => candidate.child.structuralEdge.id === linkPicker.edgeId);
+		if (!row) return;
+		const edgeId = row.child.structuralEdge.id;
+		const current = writing.entries.find((entry) => entry.id === edgeId)?.body ?? row.child.block.body;
+		const end = linkPicker.start + 2 + linkPicker.query.length;
+		if (current.slice(linkPicker.start, linkPicker.start + 2) !== "[[") return;
+		const link = stringifyInlineLink(target.id, blockTitle(target, t("untitled")));
+		const next = `${current.slice(0, linkPicker.start)}${link} ${current.slice(end)}`;
+		writing.change(edgeId, row.child.block, next);
+		writing.focus(edgeId, linkPicker.start + link.length + 1);
+		setLinkPicker(undefined);
+	};
+
+	const bodyKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>, row: Row, draft: boolean) => {
+		if (event.nativeEvent.isComposing) return;
+		const node = event.currentTarget;
+		const body = node.value;
+		const edgeId = row.child.structuralEdge.id;
+		if (linkPicker?.edgeId === edgeId) {
+			if (event.key === "Escape") {
+				event.preventDefault();
+				setLinkPicker(undefined);
+				return;
+			}
+			if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+				event.preventDefault();
+				const delta = event.key === "ArrowDown" ? 1 : -1;
+				setLinkPicker((current) =>
+					current
+						? {
+								...current,
+								selected: current.results.length
+									? (current.selected + delta + current.results.length) % current.results.length
+									: 0,
+							}
+						: current,
+				);
+				return;
+			}
+			if (event.key === "Enter" && !event.shiftKey) {
+				event.preventDefault();
+				const target = linkPicker.results[linkPicker.selected];
+				if (target) pickInlineLink(target);
+				return;
+			}
+		}
+		if (event.key === "Escape") {
 			event.preventDefault();
-			startCreate(row.parentId, row.child.structuralEdge.id);
+			const item = node.closest<HTMLElement>("[role='treeitem']");
+			const wrapper = item?.parentElement;
+			const neighbor = wrapper?.previousElementSibling ?? wrapper?.nextElementSibling;
+			const previous = neighbor?.querySelector<HTMLElement>("[data-outline-row]");
+			if (draft && !body.trim() && previous) previous.focus();
+			else item?.focus();
+		} else if (event.key === "Enter" && !event.shiftKey && node.selectionStart === node.selectionEnd) {
+			event.preventDefault();
+			const offset = node.selectionStart;
+			if (offset === 0 || offset === body.length) {
+				if (!draft || body.trim()) startSibling(row, offset === 0 && !!body);
+				return;
+			}
+			if (!rootPage?.canSplit) {
+				setNotice(t("splitUnavailable"));
+				return;
+			}
+			const prefix = body.slice(0, offset);
+			const suffix = body.slice(offset);
+			const insideLink = parseInlineLinks(body).some(
+				(part) => part.type === "link" && offset > part.start && offset < part.start + part.raw.length,
+			);
+			if (!prefix.trim() || !suffix.trim() || insideLink || !prefix.isWellFormed() || !suffix.isWellFormed()) {
+				setNotice(t("splitBoundary"));
+				return;
+			}
+			setNotice(undefined);
+			writing.start({ parentId: row.parentId, placement: { afterEdgeId: edgeId } }, { prefix, suffix });
 		} else if (event.key === "Tab") {
+			event.preventDefault();
+			if (draft && writing.saving !== edgeId && !writing.entries.some((e) => e.id === edgeId && e.split))
+				shiftDraft(row, event.shiftKey);
+			else if (writing.dirty || action.pending)
+				setPendingMove({ key: writing.keys[edgeId] ?? edgeId, outdent: event.shiftKey });
+			else void moveRow(row, event.shiftKey ? "outdent" : "indent");
+		}
+	};
+
+	const rowKeyDown = (event: KeyboardEvent<HTMLDivElement>, row: Row) => {
+		if (!edit || !machine || event.target !== event.currentTarget) return;
+		if (event.key === "F2") {
+			event.preventDefault();
+			writing.focus(row.child.structuralEdge.id);
+		} else if (event.key === "Enter") {
+			event.preventDefault();
+			startSibling(row);
+		} else if (event.key === "Tab" && !writing.dirty) {
 			event.preventDefault();
 			void moveRow(row, event.shiftKey ? "outdent" : "indent");
 		}
 	};
 
 	return (
-		<div className={styles.view}>
+		<div
+			className={styles.view}
+			onClickCapture={(event) => {
+				// Do not navigate away, change structure or launch a stale dialog while saving.
+				if (!writing.dirty || !(event.target instanceof Element)) return;
+				const control = event.target.closest("a,button");
+				if (control && !control.closest("[data-writing-control]")) {
+					setWaitingForWrite(true);
+					event.preventDefault();
+					event.stopPropagation();
+				}
+			}}
+		>
 			<header className={styles.header}>
 				<div>
 					<h1 className={styles.title}>{t("outline")}</h1>
 					<p className={styles.intro}>{t("outlineIntro")}</p>
 				</div>
 				<div className={styles.viewSwitcher}>
-					<a className={styles.viewLink} href={focusHref}>
+					<button className={styles.viewLink} type="button" onClick={onSwitch}>
 						{t("focus")}
-					</a>
+					</button>
 					{breadcrumbs.length > 0 ? (
 						<Button hierarchy="tertiary" onClick={back}>
 							{t("back")}
@@ -604,7 +785,7 @@ function Outline({ held, workspace, thing, route }: ScreenProps) {
 				<>
 					<section className={styles.root} data-outline-root>
 						<div>
-							<h2>{blockTitle(rootPage.parent, t("untitled"))}</h2>
+							{rootPage.parent.title.trim() ? <h2>{rootPage.parent.title}</h2> : null}
 							<p className={styles.meta}>
 								{rootPage.parent.kind} · {rootPage.parent.space} · {t("revision")} {rootPage.parentRevision}
 							</p>
@@ -613,7 +794,7 @@ function Outline({ held, workspace, thing, route }: ScreenProps) {
 							<Button disabled={!edit || action.pending} onClick={() => setEditing(rootPage.parent)}>
 								{t("editShort")}
 							</Button>
-							<Button disabled={!edit || action.pending} onClick={() => startCreate(rootId)}>
+							<Button disabled={!edit || action.pending} onClick={() => startChild(rootId)}>
 								{t("addChild")}
 							</Button>
 						</div>
@@ -630,58 +811,21 @@ function Outline({ held, workspace, thing, route }: ScreenProps) {
 				</>
 			) : null}
 
-			{creator ? (
-				<form
-					className={styles.creator}
-					onSubmit={(event) => {
-						event.preventDefault();
-						void submitCreate();
-					}}
-				>
-					<h3>{creator.afterEdgeId ? t("addSibling") : t("addChild")}</h3>
-					<div className={styles.formGrid}>
-						<label>
-							<span>{t("newBlockTitle")}</span>
-							<input
-								value={creator.title}
-								onChange={(event) => setCreator({ ...creator, title: event.target.value })}
-							/>
-						</label>
-						<label>
-							<span>{t("newBlockKind")}</span>
-							<select
-								value={creator.kind}
-								onChange={(event) => setCreator({ ...creator, kind: event.target.value })}
-							>
-								{BLOCK_KINDS.map((kind) => (
-									<option key={kind}>{kind}</option>
-								))}
-							</select>
-						</label>
-					</div>
-					<label>
-						<span>{t("newBlockContent")}</span>
-						<textarea
-							value={creator.body}
-							onChange={(event) => setCreator({ ...creator, body: event.target.value })}
-						/>
-					</label>
-					<footer>
-						<Button type="button" hierarchy="tertiary" onClick={() => setCreator(undefined)}>
-							{t("cancel")}
-						</Button>
-						<Button
-							type="submit"
-							disabled={action.pending || (!creator.title.trim() && !creator.body.trim())}
-							pending={action.pending}
-						>
-							{creator.afterEdgeId ? t("createSibling") : t("createChild")}
-						</Button>
-					</footer>
-				</form>
+			{writing.failed ? (
+				<div className={styles.recovery} role="alert" data-writing-control>
+					{writing.failed} <ErrorLine text={writing.error} />
+					<Button onClick={writing.retry}>{t("retryWriting")}</Button>
+					<Button hierarchy="tertiary" onClick={writing.discard}>
+						{writing.confirmDiscard ? t("confirmDiscardWriting") : t("discardWriting")}
+					</Button>
+				</div>
 			) : null}
-
-			<p className={styles.keyboardHelp}>{t("keyboardHelp")}</p>
+			<div className={styles.hints}>
+				<p className={styles.keyboardHelp}>{t("keyboardHelp")}</p>
+				<output className={styles.meta}>
+					{writing.dirty && !writing.failed ? (waitingForWrite ? t("waitForWrite") : t("savingBody")) : null}
+				</output>
+			</div>
 			<ErrorLine text={action.error} />
 			{notice ? <Text>{notice}</Text> : null}
 
@@ -689,11 +833,22 @@ function Outline({ held, workspace, thing, route }: ScreenProps) {
 				<div className={styles.tree} role="tree" aria-label={t("outline")}>
 					{rows.map((row) => {
 						const edgeId = row.child.structuralEdge.id;
-						const title = blockTitle(row.child.block, t("untitled"));
+						const block = row.child.block;
+						const entry = writing.entries.find((item) => item.id === edgeId);
+						const draft = !!entry?.slot;
+						// Project the prefix while its atomic write is queued. Keep the full
+						// source snapshot untouched for the server comparison and retry.
+						const pendingSplit = writing.entries.find(
+							(item) => item.split && item.slot.placement.afterEdgeId === edgeId,
+						)?.split;
+						const body = pendingSplit?.prefix ?? entry?.body ?? block.body;
+						const title = blockTitle(block, t("untitled"));
+						const active = writing.active === edgeId;
+						const editable = !!edit && !!machine && !pendingSplit;
 						const isExpanded = expanded.has(row.child.block.id);
 						return (
 							<div
-								key={edgeId}
+								key={writing.keys[edgeId] ?? edgeId}
 								className={styles.item}
 								role="none"
 								style={{ marginInlineStart: `${row.depth * 1.5}rem` }}
@@ -705,17 +860,20 @@ function Outline({ held, workspace, thing, route }: ScreenProps) {
 									aria-selected={selectedEdgeId === edgeId}
 									aria-label={title}
 									data-outline-row
+									data-outline-draft={draft || undefined}
 									data-outline-edge={edgeId}
 									data-outline-depth={row.depth}
 									tabIndex={selectedEdgeId === edgeId || (!selectedEdgeId && rows[0] === row) ? 0 : -1}
 									onFocus={() => setSelectedEdgeId(edgeId)}
-									onKeyDown={(event) => rowKeyDown(event, row)}
+									onKeyDown={(event) => {
+										if (!draft && !pendingSplit) rowKeyDown(event, row);
+									}}
 									onClick={(event) => {
 										if (event.target === event.currentTarget) event.currentTarget.focus();
 									}}
 								>
 									<div className={styles.rowMain}>
-										{row.child.hasChildren || pages[row.child.block.id] ? (
+										{!draft && (row.child.hasChildren || pages[row.child.block.id]?.children.length) ? (
 											<Button
 												hierarchy="tertiary"
 												aria-label={`${isExpanded ? t("collapse") : t("expand")} ${title}`}
@@ -724,32 +882,88 @@ function Outline({ held, workspace, thing, route }: ScreenProps) {
 												{isExpanded ? "▾" : "▸"}
 											</Button>
 										) : (
-											<span className={styles.spacer} />
+											<span className={styles.spacer} aria-hidden="true">
+												•
+											</span>
 										)}
-										<button
-											type="button"
-											className={styles.titleButton}
-											onClick={(event) => {
-												setSelectedEdgeId(edgeId);
-												event.currentTarget.closest<HTMLElement>("[role='treeitem']")?.focus();
-											}}
-											onDoubleClick={() => openRoot(row.child.block.id, true)}
-										>
-											{title}
-										</button>
-										<span className={styles.kind}>{row.child.block.kind}</span>
-										{row.child.block.kind === "question" ? <QuestionStatus block={row.child.block} /> : null}
-										{row.cycle ? <span className={styles.cycle}>{t("cycleBlocked")}</span> : null}
-									</div>
-									{row.child.block.body ? (
-										<div className={styles.body}>
-											<InlineText
-												text={row.child.block.body}
-												onOpen={(id) => openRoot(id, true)}
-												titleFor={(id, cached) => titles.get(id) ?? resolvedTitles.get(id) ?? cached}
-											/>
+										<div className={styles.writing}>
+											{block.title.trim() ? (
+												<button
+													type="button"
+													className={styles.titleButton}
+													onClick={(event) =>
+														event.currentTarget.closest<HTMLElement>("[role='treeitem']")?.focus()
+													}
+													onDoubleClick={() => openRoot(block.id, true)}
+												>
+													{block.title}
+												</button>
+											) : null}
+											{active && editable ? (
+												<textarea
+													ref={writing.input}
+													className={styles.bodyInput}
+													rows={1}
+													aria-label={draft ? t("newBullet") : `${t("editBody")} ${title}`}
+													placeholder={t("bulletPlaceholder")}
+													value={body}
+													onCompositionStart={() => writing.setComposing(true)}
+													onCompositionEnd={() => writing.setComposing(false)}
+													onChange={(event) => {
+														const value = event.currentTarget.value;
+														writing.change(edgeId, block, value);
+														updateLinkPicker(edgeId, value, event.currentTarget.selectionStart);
+													}}
+													onSelect={(event) =>
+														updateLinkPicker(
+															edgeId,
+															event.currentTarget.value,
+															event.currentTarget.selectionStart,
+														)
+													}
+													onBlur={() => {
+														writing.blur(edgeId);
+														setLinkPicker(undefined);
+													}}
+													onKeyDown={(event) => bodyKeyDown(event, row, draft)}
+												/>
+											) : (
+												<div className={styles.body}>
+													<InlineText
+														text={body || (editable ? t("bulletPlaceholder") : "")}
+														onEdit={editable ? (offset) => writing.focus(edgeId, offset) : undefined}
+														onOpen={(id) => openRoot(id, true)}
+														titleFor={(id, cached) => titles.get(id) ?? resolvedTitles.get(id) ?? cached}
+													/>
+												</div>
+											)}
+											{active && linkPicker?.edgeId === edgeId ? (
+												<InlineLinkPicker
+													results={linkPicker.results}
+													selected={linkPicker.selected}
+													loading={linkPicker.loading}
+													error={linkPicker.error}
+													emptyText={t("noInlineTargets")}
+													onPick={pickInlineLink}
+													onClose={() => setLinkPicker(undefined)}
+												/>
+											) : null}
 										</div>
-									) : null}
+										{block.kind !== "thought" ? <span className={styles.kind}>{block.kind}</span> : null}
+										{block.kind === "question" ? <QuestionStatus block={block} /> : null}
+										{row.cycle ? <span className={styles.cycle}>{t("cycleBlocked")}</span> : null}
+										{!draft && !active ? (
+											<button
+												type="button"
+												className={styles.more}
+												aria-label={`${t("bulletTools")} ${title}`}
+												aria-expanded={toolsEdge === edgeId}
+												onClick={() => setToolsEdge(toolsEdge === edgeId ? undefined : edgeId)}
+											>
+												•••
+											</button>
+										) : null}
+									</div>
 									{row.child.overlays.length > 0 ? (
 										<div className={styles.overlays}>
 											{row.child.overlays.map((overlay) => (
@@ -766,77 +980,79 @@ function Outline({ held, workspace, thing, route }: ScreenProps) {
 											))}
 										</div>
 									) : null}
-									<div className={styles.rowActions}>
-										<Button hierarchy="tertiary" onClick={() => openRoot(row.child.block.id, true)}>
-											{t("hoist")}
-										</Button>
-										<Button
-											hierarchy="tertiary"
-											disabled={!edit || action.pending}
-											onClick={() => startCreate(row.child.block.id)}
-										>
-											{t("addChild")}
-										</Button>
-										<Button
-											hierarchy="tertiary"
-											disabled={!edit || action.pending}
-											onClick={() => void moveRow(row, "indent")}
-										>
-											{t("indent")}
-										</Button>
-										<Button
-											hierarchy="tertiary"
-											disabled={!edit || action.pending}
-											onClick={() => void moveRow(row, "outdent")}
-										>
-											{t("outdent")}
-										</Button>
-										<Button
-											hierarchy="tertiary"
-											aria-label={`${t("moveUp")} ${title}`}
-											disabled={!edit || action.pending}
-											onClick={() => void reorderRow(row, -1)}
-										>
-											↑
-										</Button>
-										<Button
-											hierarchy="tertiary"
-											aria-label={`${t("moveDown")} ${title}`}
-											disabled={!edit || action.pending}
-											onClick={() => void reorderRow(row, 1)}
-										>
-											↓
-										</Button>
-										<Button
-											hierarchy="tertiary"
-											onClick={() =>
-												setAssociationsEdgeId((current) => (current === edgeId ? undefined : edgeId))
-											}
-										>
-											{t("associations")}
-										</Button>
-										<Button
-											hierarchy="tertiary"
-											disabled={!edit || action.pending}
-											onClick={() => setAssociationRow(row)}
-										>
-											{t("linkDistant")}
-										</Button>
-										<Button
-											hierarchy="tertiary"
-											disabled={!edit || action.pending}
-											onClick={() => setOverlayRow(row)}
-										>
-											{t("addOverlay")}
-										</Button>
-										<Button
-											hierarchy="tertiary"
-											disabled={!edit || action.pending}
-											onClick={() => setEditing(row.child.block)}
-										>
-											{t("editShort")}
-										</Button>
-									</div>
+									{!draft && !active && toolsEdge === edgeId ? (
+										<div className={styles.rowActions}>
+											<Button hierarchy="tertiary" onClick={() => openRoot(row.child.block.id, true)}>
+												{t("hoist")}
+											</Button>
+											<Button
+												hierarchy="tertiary"
+												disabled={!edit || action.pending}
+												onClick={() => startChild(row.child.block.id)}
+											>
+												{t("addChild")}
+											</Button>
+											<Button
+												hierarchy="tertiary"
+												disabled={!edit || action.pending}
+												onClick={() => void moveRow(row, "indent")}
+											>
+												{t("indent")}
+											</Button>
+											<Button
+												hierarchy="tertiary"
+												disabled={!edit || action.pending}
+												onClick={() => void moveRow(row, "outdent")}
+											>
+												{t("outdent")}
+											</Button>
+											<Button
+												hierarchy="tertiary"
+												aria-label={`${t("moveUp")} ${title}`}
+												disabled={!edit || action.pending}
+												onClick={() => void reorderRow(row, -1)}
+											>
+												↑
+											</Button>
+											<Button
+												hierarchy="tertiary"
+												aria-label={`${t("moveDown")} ${title}`}
+												disabled={!edit || action.pending}
+												onClick={() => void reorderRow(row, 1)}
+											>
+												↓
+											</Button>
+											<Button
+												hierarchy="tertiary"
+												onClick={() =>
+													setAssociationsEdgeId((current) => (current === edgeId ? undefined : edgeId))
+												}
+											>
+												{t("associations")}
+											</Button>
+											<Button
+												hierarchy="tertiary"
+												disabled={!edit || action.pending}
+												onClick={() => setAssociationRow(row)}
+											>
+												{t("linkDistant")}
+											</Button>
+											<Button
+												hierarchy="tertiary"
+												disabled={!edit || action.pending}
+												onClick={() => setOverlayRow(row)}
+											>
+												{t("addOverlay")}
+											</Button>
+											<Button
+												hierarchy="tertiary"
+												disabled={!edit || action.pending}
+												onClick={() => setEditing(row.child.block)}
+											>
+												{t("editShort")}
+											</Button>
+										</div>
+									) : null}
 								</div>
 								{associationsEdgeId === edgeId ? (
 									<AssociationsPanel
@@ -862,13 +1078,14 @@ function Outline({ held, workspace, thing, route }: ScreenProps) {
 										onDone={refresh}
 									/>
 								) : null}
-								{isExpanded && pages[row.child.block.id]?.children.length === 0 ? (
+								{isExpanded && children.get(row.child.block.id)?.length === 0 ? (
 									<p className={styles.empty}>{t("noChildren")}</p>
 								) : null}
 								{pages[row.parentId]?.nextCursor &&
 								row === rows.filter((candidate) => candidate.parentId === row.parentId).at(-1) ? (
 									<Button
 										hierarchy="tertiary"
+										data-writing-control
 										onClick={() => void loadParent(row.parentId, true, pages[row.parentId]!.nextCursor!)}
 									>
 										{t("loadMore")}

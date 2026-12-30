@@ -101,12 +101,6 @@
 	resize: vertical;
 }
 
-.formGrid {
-	display: grid;
-	grid-template-columns: minmax(0, 2fr) minmax(8rem, 1fr);
-	gap: var(--semantic-dimension-space-gap-small);
-}
-
 .breadcrumbs {
 	flex-wrap: wrap;
 	color: var(--semantic-color-text-secondary);
@@ -144,7 +138,7 @@
 	display: flex;
 	flex-direction: column;
 	gap: 0.35rem;
-	padding: 0.5rem;
+	padding: 0.15rem 0.35rem;
 	border: 1px solid transparent;
 	border-radius: var(--semantic-dimension-radius-small);
 }
@@ -153,8 +147,7 @@
 	background: var(--semantic-color-background-fill-ghost-hover);
 }
 
-.row:focus,
-.row[aria-selected="true"] {
+.row:focus-visible {
 	border-color: var(--semantic-color-border-information);
 	outline: 2px solid var(--semantic-color-border-information);
 	outline-offset: 1px;
@@ -162,9 +155,88 @@
 
 .rowMain {
 	min-inline-size: 0;
+	align-items: flex-start;
+}
+
+.writing {
+	flex: 1;
+	min-inline-size: 0;
+}
+
+.writing .body,
+.bodyInput {
+	margin: 0;
+	padding: 0.15rem 0;
+	max-inline-size: none;
+	font: inherit;
+	line-height: 1.55;
+	color: inherit;
+	overflow-wrap: anywhere;
+}
+
+.bodyInput {
+	display: block;
+	box-sizing: border-box;
+	inline-size: 100%;
+	min-block-size: 1.85rem;
+	border: 0;
+	field-sizing: content;
+	resize: vertical;
+	background: transparent;
+	outline: none;
+}
+
+.row:has(.bodyInput) {
+	border-inline-start: 2px solid var(--semantic-color-border-information);
+}
+
+.editText,
+.more {
+	padding: 0;
+	border: 0;
+	color: inherit;
+	background: transparent;
+	font: inherit;
+}
+
+.editText {
+	display: inline;
+	text-align: start;
+	white-space: inherit;
+	overflow-wrap: inherit;
+	cursor: text;
+}
+
+.more {
+	padding: 0.25rem;
+	color: var(--semantic-color-text-secondary);
+	letter-spacing: 0.1em;
+	cursor: pointer;
+}
+
+.hints,
+.recovery {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 1rem;
+}
+
+.hints output {
+	min-inline-size: 5rem;
+}
+
+.recovery {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	padding: 0.5rem;
+	background: var(--semantic-color-background-primary);
+	color: var(--semantic-color-text-warning);
 }
 
 .titleButton {
+	max-inline-size: 100%;
 	min-inline-size: 0;
 	padding: 0;
 	overflow: hidden;
@@ -186,6 +258,9 @@
 }
 
 .spacer {
+	line-height: 1.85rem;
+	text-align: center;
+	color: var(--semantic-color-text-secondary);
 	inline-size: 2rem;
 	flex: 0 0 2rem;
 }
@@ -254,10 +329,6 @@
 	.header {
 		align-items: stretch;
 		flex-direction: column;
-	}
-
-	.formGrid {
-		grid-template-columns: 1fr;
 	}
 
 	.rowActions {
@@ -331,6 +402,9 @@
 }
 
 .viewLink {
+	background: transparent;
+	font: inherit;
+	cursor: pointer;
 	padding: 0.35rem 0.6rem;
 	border: 1px solid var(--semantic-color-border-secondary);
 	border-radius: var(--semantic-dimension-radius-small);
@@ -342,4 +416,73 @@
 .viewLink:hover {
 	border-color: var(--semantic-color-border-information);
 	background: var(--semantic-color-background-fill-ghost-hover);
+}
+
+.inlinePicker {
+	position: relative;
+	z-index: 2;
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+	max-inline-size: 32rem;
+	margin-block: 0.25rem;
+	padding: 0.35rem;
+	border: 1px solid var(--semantic-color-border-information);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-primary);
+	box-shadow: 0 0.35rem 1rem rgb(0 0 0 / 12%);
+}
+
+.inlinePickerHeader {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	color: var(--semantic-color-text-secondary);
+	font-size: 0.75rem;
+}
+
+.inlinePickerHeader button {
+	padding: 0 0.25rem;
+	border: 0;
+	background: transparent;
+	color: inherit;
+	cursor: pointer;
+}
+
+.inlinePicker [role="listbox"] {
+	display: flex;
+	flex-direction: column;
+	max-block-size: 16rem;
+	overflow-y: auto;
+}
+
+.inlinePicker [role="option"] {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 0.75rem;
+	padding: 0.4rem 0.5rem;
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: transparent;
+	color: var(--semantic-color-text-primary);
+	font: inherit;
+	text-align: start;
+	cursor: pointer;
+}
+
+.inlinePicker [role="option"][aria-selected="true"],
+.inlinePicker [role="option"]:hover {
+	background: var(--semantic-color-background-fill-ghost-hover);
+}
+
+.inlinePicker [role="option"] strong {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.inlinePicker [role="option"] small {
+	flex: 0 0 auto;
+	color: var(--semantic-color-text-secondary);
 }

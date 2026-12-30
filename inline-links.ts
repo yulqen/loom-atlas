@@ -108,3 +108,17 @@ export function inlineLinkTargets(text: string): string[] {
 	}
 	return [...targets];
 }
+
+/** An unfinished [[query immediately before the caret, not a completed link. */
+export function inlineLinkDraftAt(text: string, caret: number): { start: number; query: string } | undefined {
+	if (caret < 2 || caret > text.length) return undefined;
+	const start = text.lastIndexOf("[[", caret - 2);
+	if (start < 0) return undefined;
+	let slashes = 0;
+	for (let index = start - 1; index >= 0 && text[index] === "\\"; index--) slashes++;
+	if (slashes % 2 === 1) return undefined;
+	if (parseInlineLinks(text).some((segment) => segment.type === "link" && segment.start === start)) return undefined;
+	const query = text.slice(start + 2, caret);
+	if (query.includes("]]") || query.includes("\n") || query.includes("|")) return undefined;
+	return { start, query };
+}

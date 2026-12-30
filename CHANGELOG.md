@@ -2,6 +2,10 @@
 
 ### Added
 
+- Outline: type `[[` while writing to search and insert existing blocks without leaving the bullet; new bullets
+  persist their inline `mentions` links with creation.
+- Outline: write bullet bodies in place, position empty drafts without creating blocks, and keep typing while
+  changes save. Row actions are under **•••**. Failed writes retain their drafts for retry.
 - The canvas says how many links filters or the four-per-side limit are hiding, above the graph.
 - Atlas v8: pick space and tags from lists in the New and Edit dialogs, or add new ones; Edit can move a block to
   another space.
@@ -23,6 +27,10 @@
 - Apply view now reruns searches saved from the search screen instead of requiring another Search click.
 
 ### Changed
+
+- Untitled blocks no longer repeat their first body line as a card heading or pre-filled Edit title; titles remain optional.
+- Focus and Outline switch inside the current pane, keeping the current block.
+- Outline splits a bullet at the caret with a single Loom transaction on servers that support it.
 
 - Atlas kind v2 accepts version-1 search and neighborhood holders while adding optional filters.
 - Loom receives kind and tag search filters natively before its result limit; descendant-space behavior is preserved.

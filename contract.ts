@@ -320,12 +320,14 @@ export const OutlineChildSummary = obj({
 	hasChildren: bool(),
 });
 
-export const OutlineChildrenResult = obj({
+const outlineChildrenFields = {
 	parent: BlockSummary,
 	parentRevision: int({ min: 0 }),
 	children: arr(OutlineChildSummary),
 	nextCursor: opt(obj({ afterPosition: int({ min: 0 }), afterEdgeId: str({ min: 1, max: 200 }) })),
-});
+};
+const OutlineChildrenV9 = obj(outlineChildrenFields);
+export const OutlineChildrenResult = obj({ ...outlineChildrenFields, canSplit: opt(bool()) });
 
 export const OutlinePlacement = obj({
 	position: opt(oneOf("start", "end")),
@@ -338,7 +340,7 @@ export const OutlineOverlayInput = obj({
 	note: opt(str()),
 });
 
-export const OutlineBlockInput = obj({
+const outlineBlockFields = {
 	kind: oneOf(...BLOCK_KINDS),
 	title: opt(str()),
 	body: str(),
@@ -347,6 +349,11 @@ export const OutlineBlockInput = obj({
 	sourceAgent: opt(str({ max: 100 })),
 	sourceThread: opt(str({ max: 200 })),
 	pinned: opt(bool()),
+};
+const OutlineBlockInputV9 = obj(outlineBlockFields);
+export const OutlineBlockInput = obj({
+	...outlineBlockFields,
+	links: opt(arr(obj({ toId: blockId, rel: str({ pattern: "^[a-z][a-z0-9_]{0,39}$" }) }), { max: 50 })),
 });
 
 export const OutlineChildrenArgs = obj({
@@ -356,15 +363,16 @@ export const OutlineChildrenArgs = obj({
 	afterEdgeId: opt(str({ min: 1, max: 200 })),
 });
 
-export const CreateOutlineChildArgs = obj({
+const createOutlineChildFields = {
 	machine: MachineId,
 	parentId: blockId,
 	expectedParentRevision: int({ min: 0 }),
 	placement: OutlinePlacement,
-	block: OutlineBlockInput,
 	space: opt(str({ max: 200 })),
 	overlays: opt(arr(OutlineOverlayInput, { max: 50 })),
-});
+};
+const CreateOutlineChildArgsV9 = obj({ ...createOutlineChildFields, block: OutlineBlockInputV9 });
+export const CreateOutlineChildArgs = obj({ ...createOutlineChildFields, block: OutlineBlockInput });
 
 export const MoveOutlineChildArgs = obj({
 	machine: MachineId,
@@ -422,8 +430,8 @@ export const BlocksByIdsArgs = obj({
 /** Version 9 adds lazy outline reads and atomic structural mutations without changing V1–V8 results. */
 const AtlasKindV9 = AtlasKindV8.evolve((e) =>
 	e
-		.addMethod("outlineChildren", OutlineChildrenArgs, OutlineChildrenResult)
-		.addMethod("createOutlineChild", CreateOutlineChildArgs, OutlineMutationResult)
+		.addMethod("outlineChildren", OutlineChildrenArgs, OutlineChildrenV9)
+		.addMethod("createOutlineChild", CreateOutlineChildArgsV9, OutlineMutationResult)
 		.addMethod("moveOutlineChild", MoveOutlineChildArgs, OutlineMutationResult)
 		.addMethod("reorderOutlineChildren", ReorderOutlineChildrenArgs, OutlineMutationResult)
 		.addMethod("removeOutlineChild", RemoveOutlineChildArgs, OutlineMutationResult)
@@ -470,7 +478,7 @@ const AtlasKindV10 = AtlasKindV9.evolve((e) =>
 );
 
 /** Version 11 resolves current titles for inline-link targets without widening V10 mutation shapes. */
-export const AtlasKind = AtlasKindV10.evolve((e) =>
+const AtlasKindV11 = AtlasKindV10.evolve((e) =>
 	e.addMethod("blocksByIds", BlocksByIdsArgs, arr(BlockSummary)).changeTick("read", {
 		gives: [
 			"machine",
@@ -485,6 +493,53 @@ export const AtlasKind = AtlasKindV10.evolve((e) =>
 		],
 	}),
 );
+
+export const SplitOutlineArgs = obj({
+	machine: MachineId,
+	parentId: blockId,
+	blockId,
+	structuralEdgeId: blockId,
+	expectedParentRevision: int({ min: 0 }),
+	expectedChildRevision: int({ min: 0 }),
+	expectedUpdatedAt: int({ min: 0 }),
+	prefix: str({ min: 1 }),
+	suffix: str({ min: 1 }),
+});
+export const SplitOutlineResult = obj({
+	original: BlockSummary,
+	sibling: OutlineChildSummary,
+	parentRevision: int({ min: 0 }),
+});
+
+/** V12 adds a guarded split; absence of the optional capability means an older Loom. */
+const AtlasKindV12 = AtlasKindV11.evolve((e) =>
+	e
+		.result("outlineChildren", OutlineChildrenResult)
+		.addMethod("splitOutlineChild", SplitOutlineArgs, SplitOutlineResult)
+		.changeTick("edit", {
+			gives: [
+				"read",
+				"configure",
+				"saveView",
+				"deleteView",
+				"createBlock",
+				"updateBlock",
+				"archiveBlock",
+				"editLink",
+				"createOutlineChild",
+				"moveOutlineChild",
+				"reorderOutlineChildren",
+				"removeOutlineChild",
+				"associateInlineLink",
+				"splitOutlineChild",
+			],
+		}),
+);
+
+/** V13 lets a new outline child carry its inline mentions in the same transaction. */
+const AtlasKindV13 = AtlasKindV12.evolve((e) => e.args("createOutlineChild", CreateOutlineChildArgs));
+
+export const AtlasKind = AtlasKindV13;
 
 export type AtlasId = IdOf<typeof AtlasKind>;
 export const AtlasId = str<AtlasId>();

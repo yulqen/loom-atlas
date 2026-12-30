@@ -40,6 +40,8 @@ import type {
 	OutlineMutationResult,
 	RemoveOutlineChildArgs,
 	ReorderOutlineChildrenArgs,
+	SplitOutlineArgs,
+	SplitOutlineResult,
 	UpdateBlock,
 } from "./contract.ts";
 import { normalizeFilters } from "./filters.ts";
@@ -409,6 +411,7 @@ const WireOutlineChild = open(
 const WireOutlineChildrenResult = open(
 	obj({
 		parent: WireBlock,
+		canSplit: opt(bool()),
 		parentRevision: int({ min: 0 }),
 		children: arr(WireOutlineChild),
 		nextCursor: opt(open(obj({ afterPosition: int({ min: 0 }), afterEdgeId: str() }))),
@@ -458,6 +461,7 @@ export async function loomOutlineChildren(
 	const wire = await readJson(await fetcher(url, { signal: requestSignal(signal) }), WireOutlineChildrenResult);
 	return {
 		parent: blockOf(wire.parent),
+		...(wire.canSplit ? { canSplit: true } : {}),
 		parentRevision: wire.parentRevision,
 		children: wire.children.map(outlineChildOf),
 		...(wire.nextCursor === undefined ? {} : { nextCursor: wire.nextCursor }),
@@ -530,6 +534,28 @@ export async function loomCreateOutlineChild(
 		},
 		signal,
 	);
+}
+
+const WireSplit = open(obj({ original: WireBlock, sibling: WireOutlineChild, parentRevision: int({ min: 0 }) }));
+
+export async function loomSplitOutlineChild(
+	fetcher: MachineFetch,
+	input: Static<typeof SplitOutlineArgs>,
+	signal?: AbortSignal,
+): Promise<Static<typeof SplitOutlineResult>> {
+	const { machine: _machine, ...payload } = input;
+	const response = await fetcher(new URL("/api/outline/split", loomBase()), {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify(payload),
+		signal: requestSignal(signal),
+	});
+	const wire = await readJson(response, WireSplit);
+	return {
+		original: blockOf(wire.original),
+		sibling: outlineChildOf(wire.sibling),
+		parentRevision: wire.parentRevision,
+	};
 }
 
 export async function loomMoveOutlineChild(

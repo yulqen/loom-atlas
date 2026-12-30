@@ -6,7 +6,7 @@ import styles from "./focus-view.module.css";
 import { messages } from "./messages.ts";
 import { QuestionStatus } from "./question-status.tsx";
 import { BlockTimestamps } from "./timestamps.tsx";
-import { blockTitle, titleForSave } from "./view-state.ts";
+import { titleForSave } from "./view-state.ts";
 
 export const CardEditing = createContext<
 	| {
@@ -71,7 +71,7 @@ export function CardContent({ block, center, onOpen }: { block: Block; center: b
 						title={t("editTitle")}
 						onClick={() => setField("title")}
 					>
-						{blockTitle(block, t("untitled"))}
+						{block.title.trim() || t("addTitle")}
 					</button>
 					<button
 						type="button"
@@ -84,7 +84,11 @@ export function CardContent({ block, center, onOpen }: { block: Block; center: b
 				</>
 			) : (
 				<>
-					<span className={styles.nodeTitle}>{blockTitle(block, t("untitled"))}</span>
+					{block.title.trim() ? (
+						<span className={styles.nodeTitle} data-card-title>
+							{block.title}
+						</span>
+					) : null}
 					<span className={styles.nodeBody}>{block.body}</span>
 				</>
 			)}
@@ -109,7 +113,7 @@ function InlineEditor({
 	const { t } = useMessages(messages);
 	const action = useAction(held);
 	const [original] = useState(block);
-	const [draftTitle, setTitle] = useState(() => blockTitle(original));
+	const [draftTitle, setTitle] = useState(() => original.title);
 	const title = titleForSave(original, draftTitle);
 	const [body, setBody] = useState(original.body);
 	const form = useRef<HTMLFormElement>(null);

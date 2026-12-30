@@ -45,7 +45,7 @@ export function BlockEditor({
 	const original = creating ? undefined : base;
 	const [linking, setLinking] = useState<LinkDraft>();
 	const [linkVersion, setLinkVersion] = useState(0);
-	const [draftTitle, setTitle] = useState(() => (original ? blockTitle(original) : ""));
+	const [draftTitle, setTitle] = useState(() => original?.title ?? "");
 	const title = titleForSave(original, draftTitle);
 	const [body, setBody] = useState(original?.body ?? "");
 	const [kind, setKind] = useState(original?.kind ?? "thought");

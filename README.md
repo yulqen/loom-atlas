@@ -4,6 +4,29 @@ Explore and edit Loom block graphs through Pi Roam Machines. Atlas runs in your 
 uses a selected Machine's connection to reach Loom at `127.0.0.1:8788` on that Machine. Loom remains the source of
 truth for blocks and edges; Atlas stores connection settings and saved-view state, not block bodies or graph snapshots.
 
+## Writing in Outline
+
+Switch from **Focus** to **Outline** without leaving the current pane or losing the current block. Open a root
+or use **Quick capture**. **Add child** opens a bullet
+under the root. On a row, **•••** reveals Add child, Edit (including title and kind), Hoist, links and other actions.
+
+- Click a bullet's text or press F2 on a focused row to edit its **body**. The title stays separate and optional.
+- Enter on a row or at the end of its text adds a sibling below its subtree. At the beginning of nonempty text,
+  Enter inserts a sibling above. In the middle it splits into two siblings, preserving the original title,
+  links and children on the first block. The caret moves to the start of the second. Shift+Enter inserts a line.
+  Mid-body splitting requires a Loom server advertising `canSplit`; an older server leaves the body unchanged.
+- Tab indents under the previous sibling; Shift+Tab outdents. An empty new bullet can be positioned before writing.
+  Escape dismisses it without a write. Escape on a nonempty bullet leaves editing and flushes the change.
+- New bullets are untitled `thought` blocks in their parent's space. Focus shows their body without a duplicate
+  derived heading, and Edit leaves Title blank until you choose to add one. Search and link labels may still use
+  the first body line as a display fallback; that fallback is not stored as a title. Atlas saves after a short typing pause or when
+  leaving the editor. You can continue typing while writes are pending. On failure, keep the view open and retry;
+  unsaved text is held in memory, not on disk. Discarding unsaved changes requires confirmation.
+- While editing, type `[[` and continue with a title or content search. Exact title matches rank first; use ↑/↓
+  and Enter to insert an existing block at the caret, or Escape to leave the query as text. The raw reference keeps
+  the stable block ID and readable label. New bullets save their `mentions` links with the block; edits to saved
+  bullets use Loom's atomic body-plus-association write. Creating missing targets from this picker is not yet available.
+
 ## Editing the graph
 
 With **Edit** on the Atlas and **Use** on its Machine, choose **Edit** on any card to change its kind, tags,

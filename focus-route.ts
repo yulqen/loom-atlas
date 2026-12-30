@@ -1,12 +1,17 @@
-// The Focus view's address: no segment for search, or one Loom block id for its neighborhood.
+// Both registered entry views accept the old empty / single-block address.
+// A pane switch adds a mode segment outside the alphabet of Loom block IDs.
 import type { RouteShape } from "@earendil-works/pi-roam/v1/web";
 
 export type FocusMode = { readonly blockId?: string };
+export type AtlasMode = FocusMode & { readonly mode?: "focus" | "outline" };
 
-export const FocusRoute: RouteShape<FocusMode> = {
+export const FocusRoute: RouteShape<AtlasMode> = {
 	parse: (segments) => {
-		if (segments.length === 0) return { value: {}, inner: [] };
-		return segments.length === 1 ? { value: { blockId: segments[0] }, inner: [] } : undefined;
+		const marker = segments[0];
+		const mode = marker === "~outline" ? "outline" : marker === "~focus" ? "focus" : undefined;
+		const rest = mode ? segments.slice(1) : segments;
+		if (rest.length > 1) return undefined;
+		return { value: { ...(mode ? { mode } : {}), ...(rest.length ? { blockId: rest[0] } : {}) }, inner: [] };
 	},
-	format: (mode) => (mode.blockId === undefined ? [] : [mode.blockId]),
+	format: ({ mode, blockId }) => [...(mode ? [`~${mode}`] : []), ...(blockId === undefined ? [] : [blockId])],
 };

@@ -808,6 +808,9 @@
 }
 
 .viewLink {
+	background: transparent;
+	font: inherit;
+	cursor: pointer;
 	padding: 0.35rem 0.6rem;
 	border: 1px solid var(--semantic-color-border-secondary);
 	border-radius: var(--semantic-dimension-radius-small);

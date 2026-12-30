@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import type { ComponentPage } from "@earendil-works/pi-roam/v1/testing/component";
+import { within } from "@testing-library/dom";
 import { type AtlasId, AtlasKind, AtlasOutlineView } from "../contract.ts";
 
 export async function openOutline(page: ComponentPage): Promise<AtlasId> {
@@ -18,4 +19,10 @@ export function row(edgeId: string): HTMLElement {
 	const element = document.querySelector<HTMLElement>(`[data-outline-edge="${edgeId}"]`);
 	assert.ok(element, `missing outline row ${edgeId}`);
 	return element;
+}
+
+export async function bulletAction(page: ComponentPage, item: HTMLElement, name: string) {
+	const toggle = within(item).getByRole("button", { name: /^Bullet actions:/ });
+	if (toggle.getAttribute("aria-expanded") !== "true") await page.user.click(toggle);
+	await page.user.click(within(item).getByRole("button", { name }));
 }

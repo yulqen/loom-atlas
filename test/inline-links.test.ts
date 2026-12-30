@@ -57,3 +57,14 @@ it("rejects invalid IDs and blank labels when creating links", () => {
 	assert.throws(() => stringifyInlineLink("bad id", "Title"), /Invalid Loom block ID/);
 	assert.throws(() => stringifyInlineLink("blk_valid", "  "), /nonempty label/);
 });
+
+it("finds only an unfinished inline-link query at the caret", async () => {
+	const { inlineLinkDraftAt } = await import("../inline-links.ts");
+	assert.deepEqual(inlineLinkDraftAt("See [[", 6), { start: 4, query: "" });
+	assert.deepEqual(inlineLinkDraftAt("See [[Gish", 10), { start: 4, query: "Gish" });
+	assert.equal(inlineLinkDraftAt("See [[Gish]]", 12), undefined);
+	assert.equal(inlineLinkDraftAt("See [[blk_one|Gish]]", 10), undefined);
+	assert.equal(inlineLinkDraftAt("See [[blk_one|Gish", 18), undefined);
+	assert.equal(inlineLinkDraftAt("See \\[[Gish", 11), undefined);
+	assert.equal(inlineLinkDraftAt("See [[two\nlines", 15), undefined);
+});

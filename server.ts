@@ -50,6 +50,7 @@ import {
 	loomRelations,
 	loomRemoveOutlineChild,
 	loomReorderOutlineChildren,
+	loomSplitOutlineChild,
 	writeBlock,
 	writeLink,
 } from "./loom.ts";
@@ -155,6 +156,10 @@ function serveAtlas(host: Parameters<typeof thingServer>[0]): void {
 				createOutlineChild: async (input, ctx) => {
 					if (input.machine !== machine()) throw invalid("args", "The Atlas Machine changed. Reload this Atlas.");
 					return loomCreateOutlineChild(await fetcher(ctx), input, ctx.abortSignal);
+				},
+				splitOutlineChild: async (input, ctx) => {
+					if (input.machine !== machine()) throw invalid("args", "The Atlas Machine changed. Reload this Atlas.");
+					return loomSplitOutlineChild(await fetcher(ctx), input, ctx.abortSignal);
 				},
 				moveOutlineChild: async (input, ctx) => {
 					if (input.machine !== machine()) throw invalid("args", "The Atlas Machine changed. Reload this Atlas.");

@@ -5,17 +5,34 @@ import styles from "./outline-view.module.css";
 export function InlineText({
 	text,
 	onOpen,
+	onEdit,
 	titleFor,
 }: {
 	text: string;
 	onOpen: (blockId: string) => void;
+	onEdit?: ((offset: number) => void) | undefined;
 	titleFor: (blockId: string, cachedLabel: string) => string;
 }) {
 	const segments = useMemo(() => parseInlineLinks(text), [text]);
 	return (
 		<>
 			{segments.map((segment) =>
-				segment.type === "text" ? (
+				segment.type === "text" && onEdit ? (
+					<button
+						type="button"
+						data-writing-control
+						className={styles.editText}
+						key={segment.start}
+						onClick={(event) => {
+							const caret = document.caretPositionFromPoint?.(event.clientX, event.clientY);
+							const offset =
+								caret && event.currentTarget.contains(caret.offsetNode) ? caret.offset : segment.text.length;
+							onEdit(segment.start + offset);
+						}}
+					>
+						{segment.text}
+					</button>
+				) : segment.type === "text" ? (
 					<span key={segment.start}>{segment.text}</span>
 				) : (
 					<button

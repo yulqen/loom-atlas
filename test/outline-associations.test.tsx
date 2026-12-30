@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, it } from "node:test";
 import { closePage, componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { waitFor, within } from "@testing-library/dom";
-import { openOutline, row } from "./outline-helpers.ts";
+import { bulletAction, openOutline, row } from "./outline-helpers.ts";
 import { ensureLoom, findEdges } from "./outline-view.node.ts";
 
 beforeEach(ensureLoom);
@@ -11,7 +11,7 @@ afterEach(closePage);
 it("shows legacy distant associations, hoists through them, and removes them without touching child_of", async () => {
 	const page = await componentPage({ as: "editor" });
 	await openOutline(page);
-	await page.user.click(within(row("edg_two")).getByRole("button", { name: "Associations" }));
+	await bulletAction(page, row("edg_two"), "Associations");
 	const panel = document.querySelector<HTMLElement>('[data-association-panel="blk_two"]');
 	assert.ok(panel);
 	await waitFor(() => assert.match(panel.textContent ?? "", /inspires/));
@@ -21,7 +21,7 @@ it("shows legacy distant associations, hoists through them, and removes them wit
 	await page.user.click(await page.screen.findByRole("button", { name: "Back" }));
 	await page.screen.findByRole("heading", { name: "One" });
 
-	await page.user.click(within(row("edg_two")).getByRole("button", { name: "Associations" }));
+	await bulletAction(page, row("edg_two"), "Associations");
 	const reopened = document.querySelector<HTMLElement>('[data-association-panel="blk_two"]');
 	assert.ok(reopened);
 	await waitFor(() => assert.match(reopened.textContent ?? "", /inspires/));

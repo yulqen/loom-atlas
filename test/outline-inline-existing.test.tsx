@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, it } from "node:test";
 import { closePage, componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
-import { openOutline, row } from "./outline-helpers.ts";
+import { bulletAction, openOutline, row } from "./outline-helpers.ts";
 import { ensureLoom, findEdges } from "./outline-view.node.ts";
 
 beforeEach(ensureLoom);
@@ -12,7 +12,7 @@ it("adds an inline link to an existing block atomically and hoists through it", 
 	const page = await componentPage({ as: "editor" });
 	await openOutline(page);
 	const two = row("edg_two");
-	await page.user.click(within(two).getByRole("button", { name: "Link distant block" }));
+	await bulletAction(page, two, "Link distant block");
 	const picker = await page.screen.findByRole("searchbox", { name: "Association target search" });
 	fireEvent.input(picker, { target: { value: "Gish" } });
 	const search = document.querySelector<HTMLElement>("[data-association-search]");

@@ -176,6 +176,7 @@ it("refuses Loom reads when the caller has Read on the Atlas but no Use on its M
 		assert.equal(ref.archiveBlock, undefined);
 		assert.ok(ref.outlineChildren !== undefined);
 		assert.equal(ref.createOutlineChild, undefined);
+		assert.equal(ref.splitOutlineChild, undefined);
 		assert.equal(ref.moveOutlineChild, undefined);
 		assert.equal(ref.reorderOutlineChildren, undefined);
 		assert.equal(ref.removeOutlineChild, undefined);
@@ -307,6 +308,24 @@ it("exposes V9 outline reads and atomic edits through the configured Machine", a
 		);
 		const children = await ref.outlineChildren!({ parentId: "blk_one", afterPosition: -1 }, ctx);
 		assert.equal(children.parentRevision, 3);
+		assert.equal(children.canSplit, undefined);
+		await refused(
+			ref.splitOutlineChild!(
+				{
+					machine: "missing" as MachineId,
+					parentId: "blk_one",
+					blockId: "blk_two",
+					structuralEdgeId: "edg_two",
+					expectedParentRevision: 3,
+					expectedChildRevision: 1,
+					expectedUpdatedAt: 1,
+					prefix: "left",
+					suffix: "right",
+				},
+				ctx,
+			),
+			"invalid",
+		);
 		assert.deepEqual(children.children, []);
 		const created = await ref.createOutlineChild!(
 			{
