@@ -2,8 +2,11 @@
 
 ### Added
 
-- Outline: type `[[` while writing to search and insert existing blocks without leaving the bullet; new bullets
-  persist their inline `mentions` links with creation.
+- Outline: type `[[` while writing to search and insert existing blocks — or explicitly create missing target blocks
+  with a chosen kind in `general` — without leaving the bullet; new bullets persist their inline `mentions` links
+  with creation.
+- Outline: refined keyboard navigation across tree rows (arrow keys, Home/End, expand/collapse, Alt+↑/↓ reorder)
+  and adjacent bullet editors (boundary ↑/↓, picker Home/End and Tab into target creation).
 - Outline: write bullet bodies in place, position empty drafts without creating blocks, and keep typing while
   changes save. Row actions are under **•••**. Failed writes retain their drafts for retry.
 - The canvas says how many links filters or the four-per-side limit are hiding, above the graph.

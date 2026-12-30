@@ -22,10 +22,14 @@ under the root. On a row, **•••** reveals Add child, Edit (including title
   the first body line as a display fallback; that fallback is not stored as a title. Atlas saves after a short typing pause or when
   leaving the editor. You can continue typing while writes are pending. On failure, keep the view open and retry;
   unsaved text is held in memory, not on disk. Discarding unsaved changes requires confirmation.
-- While editing, type `[[` and continue with a title or content search. Exact title matches rank first; use ↑/↓
-  and Enter to insert an existing block at the caret, or Escape to leave the query as text. The raw reference keeps
-  the stable block ID and readable label. New bullets save their `mentions` links with the block; edits to saved
-  bullets use Loom's atomic body-plus-association write. Creating missing targets from this picker is not yet available.
+- While editing, type `[[` and continue with a title or content search. Exact title matches rank first; use ↑/↓,
+  Home/End and Enter to insert an existing block at the caret, or Escape to leave the query as text. If no block
+  matches (or no exact title matches), you can explicitly choose a kind and create the target block in `general`
+  inline from the picker without leaving the bullet. The raw reference keeps the stable block ID and readable label.
+  New bullets save their `mentions` links with the block; edits to saved bullets use Loom's atomic
+  body-plus-association write.
+- Use ↑/↓/←/→ and Home/End to move across rows and expand or collapse branches, boundary ↑/↓ to step between
+  adjacent bullet editors, and Alt+↑/↓ to reorder siblings.
 
 ## Editing the graph
 

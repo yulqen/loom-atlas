@@ -3,7 +3,7 @@
 import { Button, Text } from "@earendil-works/elanor-react";
 import type { Static } from "@earendil-works/pi-roam/v1";
 import { ErrorLine, NotAvailable, type ThingViewProps, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
-import { type KeyboardEvent, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { type FocusEvent, type KeyboardEvent, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { type Block, BlockEditor, type Held } from "./block-editor.tsx";
 import {
 	type AtlasKind,
@@ -84,6 +84,7 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 	const machine = held.data.machine || undefined;
 	const action = useAction(held);
 	const lookup = useAction(held);
+	const inlineCreate = useAction(held);
 	const { t } = useMessages(messages);
 	const rootId = route.value.blockId;
 	const [rootInput, setRootInput] = useState(rootId ?? "");
@@ -92,7 +93,19 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 	const [loading, setLoading] = useState<ReadonlySet<string>>(new Set());
 	const [selectedEdgeId, setSelectedEdgeId] = useState<string>();
 	const [breadcrumbs, setBreadcrumbs] = useState<{ id: string; title: string }[]>([]);
-	const writing = useOutlineWriting(held, pages, setPages, setExpanded, setSelectedEdgeId, loading);
+	const [linkPicker, setLinkPicker] = useState<{
+		edgeId: string;
+		start: number;
+		query: string;
+		results: Block[];
+		selected: number;
+		loading: boolean;
+		error?: string;
+		createKind: string;
+		createError?: string;
+	}>();
+	const writing = useOutlineWriting(held, pages, setPages, setExpanded, setSelectedEdgeId, loading, !!linkPicker);
+	const treeRef = useRef<HTMLDivElement>(null);
 	const [toolsEdge, setToolsEdge] = useState<string>();
 	const [waitingForWrite, setWaitingForWrite] = useState(false);
 	const [pendingMove, setPendingMove] = useState<{ key: string; outdent: boolean }>();
@@ -107,16 +120,8 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 	const [quickResults, setQuickResults] = useState<Block[]>();
 	const [quickKind, setQuickKind] = useState<string>("thought");
 	const [resolvedTitles, setResolvedTitles] = useState<ReadonlyMap<string, string>>(new Map());
-	const [linkPicker, setLinkPicker] = useState<{
-		edgeId: string;
-		start: number;
-		query: string;
-		results: Block[];
-		selected: number;
-		loading: boolean;
-		error?: string;
-	}>();
 	const linkSearch = useRef(0);
+	const dismissedPicker = useRef<{ edgeId: string; start: number; query: string } | undefined>(undefined);
 
 	const loadParent = useEffectEvent(async (parentId: string, append = false, cursor?: Cursor) => {
 		if (!read) return undefined;
@@ -521,32 +526,122 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 		route.go({ blockId: result.value.id });
 	};
 
-	const updateLinkPicker = (edgeId: string, body: string, caret: number) => {
+	const updateLinkPicker = (edgeId: string, body: string, caret: number, fromEdit = false) => {
 		const draft = inlineLinkDraftAt(body, caret);
 		if (!draft) {
+			dismissedPicker.current = undefined;
 			setLinkPicker(undefined);
+			return;
+		}
+		if (fromEdit) {
+			dismissedPicker.current = undefined;
+		} else if (
+			dismissedPicker.current?.edgeId === edgeId &&
+			dismissedPicker.current.start === draft.start &&
+			dismissedPicker.current.query === draft.query
+		) {
 			return;
 		}
 		setLinkPicker((current) =>
 			current?.edgeId === edgeId && current.start === draft.start && current.query === draft.query
 				? current
-				: { edgeId, start: draft.start, query: draft.query, results: [], selected: 0, loading: true },
+				: {
+						edgeId,
+						start: draft.start,
+						query: draft.query,
+						results: [],
+						selected: 0,
+						loading: true,
+						createKind: current?.edgeId === edgeId ? current.createKind : "thought",
+					},
 		);
 	};
 
-	const pickInlineLink = (target: Block) => {
-		if (!linkPicker) return;
-		const row = rows.find((candidate) => candidate.child.structuralEdge.id === linkPicker.edgeId);
+	const closeLinkPicker = (returnFocus = false) => {
+		const current = linkPicker;
+		if (current) {
+			dismissedPicker.current = { edgeId: current.edgeId, start: current.start, query: current.query };
+		}
+		setLinkPicker(undefined);
+		if (returnFocus && current) {
+			writing.focus(current.edgeId, current.start + 2 + current.query.length);
+		}
+	};
+
+	const pickInlineLink = (target: Block, source = linkPicker) => {
+		if (!source) return;
+		const row = rows.find((candidate) => candidate.child.structuralEdge.id === source.edgeId);
 		if (!row) return;
 		const edgeId = row.child.structuralEdge.id;
 		const current = writing.entries.find((entry) => entry.id === edgeId)?.body ?? row.child.block.body;
-		const end = linkPicker.start + 2 + linkPicker.query.length;
-		if (current.slice(linkPicker.start, linkPicker.start + 2) !== "[[") return;
-		const link = stringifyInlineLink(target.id, blockTitle(target, t("untitled")));
-		const next = `${current.slice(0, linkPicker.start)}${link} ${current.slice(end)}`;
+		const end = source.start + 2 + source.query.length;
+		if (current.slice(source.start, source.start + 2) !== "[[") return;
+		const label = blockTitle(target, t("untitled"));
+		const link = stringifyInlineLink(target.id, label);
+		const next = `${current.slice(0, source.start)}${link} ${current.slice(end)}`;
+		setResolvedTitles((map) => new Map(map).set(target.id, label));
 		writing.change(edgeId, row.child.block, next);
-		writing.focus(edgeId, linkPicker.start + link.length + 1);
+		writing.focus(edgeId, source.start + link.length + 1);
 		setLinkPicker(undefined);
+	};
+
+	const createInlineTarget = async () => {
+		if (!edit || !machine || !linkPicker || inlineCreate.pending) return;
+		const title = linkPicker.query.trim();
+		if (!title) return;
+		const source = linkPicker;
+		setLinkPicker((current) => (current ? { ...current, createError: undefined } : current));
+		const result = await inlineCreate.run((ctx) =>
+			edit.createBlock(
+				{
+					machine,
+					kind: source.createKind as (typeof BLOCK_KINDS)[number],
+					title,
+					body: "",
+					tags: [],
+					space: "general",
+					links: [],
+				},
+				ctx,
+			),
+		);
+		if (result.kind !== "done") {
+			setLinkPicker((current) =>
+				current && current.edgeId === source.edgeId && current.start === source.start
+					? {
+							...current,
+							createError: result.kind === "failed" && result.error ? result.error : t("createTargetFailed"),
+						}
+					: current,
+			);
+			return;
+		}
+		pickInlineLink(result.value, source);
+	};
+
+	const focusRow = (edgeId: string) => {
+		setSelectedEdgeId(edgeId);
+		const candidates = treeRef.current?.querySelectorAll<HTMLElement>("[data-outline-edge]");
+		if (!candidates) return;
+		for (const candidate of candidates) {
+			if (candidate.getAttribute("data-outline-edge") === edgeId) {
+				candidate.focus();
+				return;
+			}
+		}
+	};
+
+	const isPendingSplitRow = (edgeId: string) =>
+		writing.entries.some((item) => item.split && item.slot.placement.afterEdgeId === edgeId);
+
+	const adjacentEditableRow = (row: Row, delta: -1 | 1): Row | undefined => {
+		const startIndex = rows.indexOf(row);
+		if (startIndex < 0) return undefined;
+		for (let index = startIndex + delta; index >= 0 && index < rows.length; index += delta) {
+			const candidate = rows[index]!;
+			if (!isPendingSplitRow(candidate.child.structuralEdge.id)) return candidate;
+		}
+		return undefined;
 	};
 
 	const bodyKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>, row: Row, draft: boolean) => {
@@ -557,7 +652,7 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 		if (linkPicker?.edgeId === edgeId) {
 			if (event.key === "Escape") {
 				event.preventDefault();
-				setLinkPicker(undefined);
+				closeLinkPicker(false);
 				return;
 			}
 			if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -575,10 +670,55 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 				);
 				return;
 			}
+			if ((event.key === "Home" || event.key === "End") && linkPicker.results.length > 0) {
+				event.preventDefault();
+				const isHome = event.key === "Home";
+				setLinkPicker((current) =>
+					current ? { ...current, selected: isHome ? 0 : current.results.length - 1 } : current,
+				);
+				return;
+			}
 			if (event.key === "Enter" && !event.shiftKey) {
 				event.preventDefault();
 				const target = linkPicker.results[linkPicker.selected];
 				if (target) pickInlineLink(target);
+				return;
+			}
+			if (event.key === "Tab") {
+				const canTabToCreate =
+					!linkPicker.loading &&
+					!linkPicker.error &&
+					linkPicker.query.trim() !== "" &&
+					(linkPicker.results.length === 0 ||
+						!linkPicker.results.some(
+							(block) => block.title.trim().toLocaleLowerCase() === linkPicker.query.trim().toLocaleLowerCase(),
+						));
+				if (!canTabToCreate) event.preventDefault();
+				return;
+			}
+		}
+		if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+			event.preventDefault();
+			if (!draft && !writing.dirty && !action.pending) {
+				void reorderRow(row, event.key === "ArrowUp" ? -1 : 1);
+			}
+			return;
+		}
+		if (!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+			if (event.key === "ArrowUp" && node.selectionStart === 0 && node.selectionEnd === 0) {
+				const previous = adjacentEditableRow(row, -1);
+				if (previous) {
+					event.preventDefault();
+					writing.focus(previous.child.structuralEdge.id);
+				}
+				return;
+			}
+			if (event.key === "ArrowDown" && node.selectionStart === body.length && node.selectionEnd === body.length) {
+				const next = adjacentEditableRow(row, 1);
+				if (next) {
+					event.preventDefault();
+					writing.focus(next.child.structuralEdge.id, 0);
+				}
 				return;
 			}
 		}
@@ -623,8 +763,65 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 	};
 
 	const rowKeyDown = (event: KeyboardEvent<HTMLDivElement>, row: Row) => {
-		if (!edit || !machine || event.target !== event.currentTarget) return;
-		if (event.key === "F2") {
+		if (event.target !== event.currentTarget) return;
+		const rowIndex = rows.indexOf(row);
+		const rowHasChildren = row.child.hasChildren || (pages[row.child.block.id]?.children.length ?? 0) > 0;
+		const rowExpanded = expanded.has(row.child.block.id);
+		if (!event.altKey && !event.ctrlKey && !event.metaKey) {
+			if (event.key === "ArrowDown") {
+				const next = rows[rowIndex + 1];
+				if (next) {
+					event.preventDefault();
+					focusRow(next.child.structuralEdge.id);
+				}
+				return;
+			}
+			if (event.key === "ArrowUp") {
+				const previous = rows[rowIndex - 1];
+				if (previous) {
+					event.preventDefault();
+					focusRow(previous.child.structuralEdge.id);
+				}
+				return;
+			}
+			if (event.key === "Home" && rows[0]) {
+				event.preventDefault();
+				focusRow(rows[0].child.structuralEdge.id);
+				return;
+			}
+			if (event.key === "End" && rows.length > 0) {
+				event.preventDefault();
+				focusRow(rows[rows.length - 1]!.child.structuralEdge.id);
+				return;
+			}
+			if (event.key === "ArrowRight") {
+				if (!row.cycle && rowHasChildren) {
+					event.preventDefault();
+					if (!rowExpanded) toggle(row);
+					else if (rows[rowIndex + 1]?.parentId === row.child.block.id) {
+						focusRow(rows[rowIndex + 1]!.child.structuralEdge.id);
+					}
+				}
+				return;
+			}
+			if (event.key === "ArrowLeft") {
+				if (rowExpanded) {
+					event.preventDefault();
+					toggle(row);
+				} else if (row.parentEdgeId) {
+					event.preventDefault();
+					focusRow(row.parentEdgeId);
+				}
+				return;
+			}
+		}
+		if (!edit || !machine) return;
+		if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+			event.preventDefault();
+			if (!writing.dirty && !action.pending) {
+				void reorderRow(row, event.key === "ArrowUp" ? -1 : 1);
+			}
+		} else if (event.key === "F2") {
 			event.preventDefault();
 			writing.focus(row.child.structuralEdge.id);
 		} else if (event.key === "Enter") {
@@ -634,6 +831,16 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 			event.preventDefault();
 			void moveRow(row, event.shiftKey ? "outdent" : "indent");
 		}
+	};
+
+	const blurWritingSurface = (edgeId: string, event: FocusEvent<HTMLElement>) => {
+		if (inlineCreate.pending) return;
+		const next = event.relatedTarget;
+		if (next instanceof Element && (next.closest("[data-inline-picker]") || next === writing.input.current)) {
+			return;
+		}
+		writing.blur(edgeId);
+		setLinkPicker(undefined);
 	};
 
 	return (
@@ -830,7 +1037,7 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 			{notice ? <Text>{notice}</Text> : null}
 
 			{rootId ? (
-				<div className={styles.tree} role="tree" aria-label={t("outline")}>
+				<div ref={treeRef} className={styles.tree} role="tree" aria-label={t("outline")}>
 					{rows.map((row) => {
 						const edgeId = row.child.structuralEdge.id;
 						const block = row.child.block;
@@ -845,7 +1052,10 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 						const title = blockTitle(block, t("untitled"));
 						const active = writing.active === edgeId;
 						const editable = !!edit && !!machine && !pendingSplit;
+						const hasChildren = !draft && (row.child.hasChildren || !!pages[row.child.block.id]?.children.length);
 						const isExpanded = expanded.has(row.child.block.id);
+						const pickerOpen = active && linkPicker?.edgeId === edgeId;
+						const pickerId = `inline-picker-${edgeId}`;
 						return (
 							<div
 								key={writing.keys[edgeId] ?? edgeId}
@@ -857,6 +1067,7 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 									className={styles.row}
 									role="treeitem"
 									aria-level={row.depth + 1}
+									aria-expanded={hasChildren ? isExpanded : undefined}
 									aria-selected={selectedEdgeId === edgeId}
 									aria-label={title}
 									data-outline-row
@@ -873,7 +1084,7 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 									}}
 								>
 									<div className={styles.rowMain}>
-										{!draft && (row.child.hasChildren || pages[row.child.block.id]?.children.length) ? (
+										{hasChildren ? (
 											<Button
 												hierarchy="tertiary"
 												aria-label={`${isExpanded ? t("collapse") : t("expand")} ${title}`}
@@ -905,6 +1116,12 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 													className={styles.bodyInput}
 													rows={1}
 													aria-label={draft ? t("newBullet") : `${t("editBody")} ${title}`}
+													aria-controls={pickerOpen ? pickerId : undefined}
+													aria-activedescendant={
+														pickerOpen && linkPicker.results.length > 0
+															? `${pickerId}-opt-${linkPicker.selected}`
+															: undefined
+													}
 													placeholder={t("bulletPlaceholder")}
 													value={body}
 													onCompositionStart={() => writing.setComposing(true)}
@@ -912,7 +1129,7 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 													onChange={(event) => {
 														const value = event.currentTarget.value;
 														writing.change(edgeId, block, value);
-														updateLinkPicker(edgeId, value, event.currentTarget.selectionStart);
+														updateLinkPicker(edgeId, value, event.currentTarget.selectionStart, true);
 													}}
 													onSelect={(event) =>
 														updateLinkPicker(
@@ -921,10 +1138,7 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 															event.currentTarget.selectionStart,
 														)
 													}
-													onBlur={() => {
-														writing.blur(edgeId);
-														setLinkPicker(undefined);
-													}}
+													onBlur={(event) => blurWritingSurface(edgeId, event)}
 													onKeyDown={(event) => bodyKeyDown(event, row, draft)}
 												/>
 											) : (
@@ -937,15 +1151,28 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 													/>
 												</div>
 											)}
-											{active && linkPicker?.edgeId === edgeId ? (
+											{pickerOpen ? (
 												<InlineLinkPicker
+													id={pickerId}
+													query={linkPicker.query}
 													results={linkPicker.results}
 													selected={linkPicker.selected}
 													loading={linkPicker.loading}
 													error={linkPicker.error}
 													emptyText={t("noInlineTargets")}
-													onPick={pickInlineLink}
-													onClose={() => setLinkPicker(undefined)}
+													canCreate={!!edit && !!machine}
+													createKind={linkPicker.createKind}
+													creating={inlineCreate.pending}
+													createError={linkPicker.createError}
+													onPick={(target) => pickInlineLink(target)}
+													onCreateKindChange={(kind) =>
+														setLinkPicker((current) =>
+															current ? { ...current, createKind: kind } : current,
+														)
+													}
+													onCreateTarget={() => void createInlineTarget()}
+													onClose={() => closeLinkPicker(true)}
+													onBlurContainer={(event) => blurWritingSurface(edgeId, event)}
 												/>
 											) : null}
 										</div>

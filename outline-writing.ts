@@ -2,7 +2,15 @@
 // local id can be the anchor or parent of *later* drafts while a write is in flight.
 import type { Static } from "@earendil-works/pi-roam/v1";
 import { useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
-import { type Dispatch, type SetStateAction, useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+	type Dispatch,
+	type SetStateAction,
+	useEffect,
+	useEffectEvent,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import type { Block, Held } from "./block-editor.tsx";
 import type { BLOCK_KINDS, OutlineChildrenResult, OutlineChildSummary, OutlinePlacement } from "./contract.ts";
 import { inlineLinkTargets } from "./inline-links.ts";
@@ -106,6 +114,7 @@ export function useOutlineWriting(
 	setExpanded: Setter<ReadonlySet<string>>,
 	setSelected: Setter<string | undefined>,
 	loading: ReadonlySet<string>,
+	holdAutosave = false,
 ) {
 	const { t } = useMessages(messages);
 	const save = useAction(held);
@@ -122,7 +131,7 @@ export function useOutlineWriting(
 	const caret = useRef<number | undefined>(undefined);
 	const activeKey = active && (keys[active] ?? active);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: focusTick reapplies the caret after inserting a link in the same row.
-	useEffect(() => {
+	useLayoutEffect(() => {
 		const node = input.current;
 		if (!node || !activeKey) return;
 		node.focus();
@@ -133,6 +142,11 @@ export function useOutlineWriting(
 	const focus = (id: string, offset?: number) => {
 		caret.current = offset;
 		setFocusTick((current) => current + 1);
+		setEntries((list) =>
+			list.filter(
+				(entry) => entry.id === id || entry.base || entry.split || entry.body.trim() || saving === entry.id,
+			),
+		);
 		setActive(id);
 		setSelected(id);
 	};
@@ -369,10 +383,11 @@ export function useOutlineWriting(
 	}, [dirty]);
 	const waiting = first?.slot && loading.has(first.slot.parentId);
 	useEffect(() => {
-		if (!first || saving || failed || waiting || (composing && first.id === active)) return;
+		if (!first || saving || failed || waiting || ((composing || holdAutosave) && first.id === active && !first.split))
+			return;
 		const timer = setTimeout(() => void persist(), first.id === active && !first.split ? 400 : 0);
 		return () => clearTimeout(timer);
-	}, [first, active, saving, failed, composing, waiting]);
+	}, [first, active, saving, failed, composing, holdAutosave, waiting]);
 	useEffect(() => {
 		if (!dirty) return;
 		const protect = (event: BeforeUnloadEvent) => event.preventDefault();

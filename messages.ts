@@ -177,7 +177,7 @@ export const messages = loomPlugin.messages({
 		noChildren: "No children yet.",
 		loadMore: "Load more",
 		keyboardHelp:
-			"Click text or press F2 to write. Enter adds a bullet or splits its text. Shift+Enter adds a line. Tab / Shift+Tab changes depth. Esc exits.",
+			"Click text or press F2 to write. Enter adds or splits a bullet. Shift+Enter adds a line. Type [[ to link or create a target. Tab / Shift+Tab changes depth. Arrows navigate; Alt+↑/↓ reorders. Esc exits.",
 		noPreviousSibling: "There is no previous sibling to indent under.",
 		cannotOutdent: "The grandparent is not loaded, so this row cannot be outdented.",
 		outlineMoved: "Block moved. Semantic overlays were preserved.",
@@ -205,6 +205,9 @@ export const messages = loomPlugin.messages({
 		noTargetFound: "No matching block. Create one explicitly or cancel.",
 		newTargetKind: "New target block kind",
 		createTarget: "Create target block",
+		creatingTarget: "Creating target…",
+		createTargetOption: (title: string) => `Create “${title}” as a new block…`,
+		createTargetFailed: "Could not create target block. Your text is still here.",
 		associations: "Associations",
 		loadingAssociations: "Loading associations…",
 		noAssociations: "No semantic associations.",

@@ -486,3 +486,79 @@
 	flex: 0 0 auto;
 	color: var(--semantic-color-text-secondary);
 }
+
+.inlinePickerCreateToggle {
+	align-self: flex-start;
+	padding: 0.3rem 0.5rem;
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: transparent;
+	color: var(--semantic-color-text-information);
+	font: inherit;
+	font-size: 0.875rem;
+	text-align: start;
+	cursor: pointer;
+}
+
+.inlinePickerCreateToggle:hover {
+	background: var(--semantic-color-background-fill-ghost-hover);
+}
+
+.inlinePickerCreate {
+	display: flex;
+	flex-direction: column;
+	gap: 0.4rem;
+	padding-block-start: 0.35rem;
+	border-block-start: 1px solid var(--semantic-color-border-secondary);
+}
+
+.inlinePickerCreate label {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	font-size: 0.8125rem;
+	color: var(--semantic-color-text-secondary);
+}
+
+.inlinePickerCreate select {
+	padding: 0.25rem 0.4rem;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-primary);
+	color: var(--semantic-color-text-primary);
+	font: inherit;
+}
+
+.inlinePickerActions {
+	display: flex;
+	align-items: center;
+	gap: 0.4rem;
+}
+
+.inlinePickerPrimary,
+.inlinePickerSecondary {
+	padding: 0.3rem 0.65rem;
+	border-radius: var(--semantic-dimension-radius-small);
+	font: inherit;
+	font-size: 0.8125rem;
+	cursor: pointer;
+}
+
+.inlinePickerPrimary {
+	border: 1px solid var(--semantic-color-border-information);
+	background: var(--semantic-color-background-fill-ghost-hover);
+	color: var(--semantic-color-text-primary);
+	font-weight: 600;
+}
+
+.inlinePickerSecondary {
+	border: 1px solid var(--semantic-color-border-secondary);
+	background: transparent;
+	color: var(--semantic-color-text-secondary);
+}
+
+.inlinePickerError {
+	margin: 0;
+	color: var(--semantic-color-text-warning);
+	font-size: 0.8125rem;
+}
