@@ -80,6 +80,11 @@ export async function resetLoom(): Promise<void> {
 	];
 }
 
+// Model a pre-validation edge: current Loom refuses to create this through the write API.
+export async function seedLegacyOutlineCycle(): Promise<void> {
+	children.set("blk_four", [child(blocks.get("blk_one")!, "edg_legacy_cycle", "blk_four", 0)]);
+}
+
 export async function seedWebLinks(): Promise<void> {
 	blocks.get("blk_one")!.body = "Root reference: https://example.com/root.";
 	blocks.get("blk_two")!.body = "See https://example.org/bullet and [[blk_gish|Gish]].";

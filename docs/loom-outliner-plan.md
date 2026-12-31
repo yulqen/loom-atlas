@@ -3,7 +3,7 @@
 - **Name:** New project idea (working document title: Loom brainstorming outliner; suggested title: Loom Outliner)
 - **Scope:** Design a malleable root-block brainstorming outliner over Loom's typed block graph
 - **Repository:** `/home/dev/code/loom-atlas` (with Loom core in `/home/dev/code/heebiejeebie/core`)
-- **Status:** Outline, inline links, legacy associations and pane-local Focus ↔ Outline switching are applied. Phase 3A inline writing is live (R-019). Phase 3B atomic splitting is live (R-020). Phase 3C connected writing is complete and live: inline reference picking (R-021, R-023), inline missing-target creation and refined keyboard navigation (R-024), and split-suffix default `mentions` (D-026) plus safe Backspace merge (D-027) are all applied in Atlas and verified on the restarted Loom service (`canSplit: true`, `canMerge: true`, R-025). Untitled display duplication is fixed (R-022). The inline-association stale-write fix is deployed and the updated binary was verified after restart. The U-013 read-only Related disclosure (D-028), layout cleanup (D-029), and click-to-write entry point (D-030) are applied in Atlas (R-027–R-029), pending Lemon's manual brainstorming sign-off. Custom aliases, richer overlays, legacy-cycle browser fixture, and scale/live work remain open; export is deprioritized.
+- **Status:** Outline, inline links, legacy associations and pane-local Focus ↔ Outline switching are applied. Phase 3A inline writing is live (R-019). Phase 3B atomic splitting is live (R-020). Phase 3C connected writing is complete and live: inline reference picking (R-021, R-023), inline missing-target creation and refined keyboard navigation (R-024), and split-suffix default `mentions` (D-026) plus safe Backspace merge (D-027) are all applied in Atlas and verified on the restarted Loom service (`canSplit: true`, `canMerge: true`, R-025). Untitled display duplication is fixed (R-022). The inline-association stale-write fix is deployed and the updated binary was verified after restart. The U-013 read-only Related disclosure (D-028), layout cleanup (D-029), and click-to-write entry point (D-030) are applied in Atlas (R-027–R-029), pending Lemon's manual brainstorming sign-off. The legacy-cycle browser fixture and Back position restoration are implemented and the Atlas update is applied (R-031). Custom aliases, richer overlays, and scale/live work remain open; export is deprioritized.
 
 ## Concept and design questions
 
@@ -105,14 +105,14 @@ An **outline view** is a malleable projection over Loom for brainstorming, not a
 | **D-028 — Confirmed:** Show a read-only **Related (n)** disclosure for the hoisted root's direct semantic neighbors, outside the structural tree. Default to collapsed if the root has structural children and expanded otherwise; omit it when there are no neighbors. | Preserve the Focus context without making semantic links participate in Enter, Tab, reorder, or merge. Count distinct blocks, show relationship type and direction, and navigate by hoisting. | Lemon confirmed the disclosure default and approved the first slice; U-013, R-027. |
 | **D-029 — Confirmed:** Keep Related entries to one left-aligned line with ellipsis, retain click-to-hoist without a reveal button, remove visible breadcrumbs, and put Back next to the root actions. Remove the dedicated Quick capture panel. | Lemon found whole-body link labels and repeated history distracting and does not use Quick capture. New blocks can still be made in Focus; the in-bullet `[[` workflow stays in Outline. | Lemon's live UI feedback and explicit requests; R-028. |
 | **D-030 — Outline entry point:** Keep block search and kind filtering; remove the raw root ID form, always-on shortcut text, and user-facing revision number. Append direct children via a click-to-write row below the root body or existing outline, not an Add child button in the root header. | Keep the upper pane focused on the block and make starting to write feel like opening a new bullet on the page. | Lemon's pre-commit UI feedback; R-029. |
-| **Open:** custom aliases, richer overlay UI, custom-relation policy, legacy-cycle browser fixture, scale/live behavior, and future structural references. | Product and scale decisions tracked in U-002, U-004, U-005, U-010. | Ongoing. |
+| **Open:** custom aliases, richer overlay UI, custom-relation policy, scale/live behavior, and future structural references. | Product and scale decisions tracked in U-002, U-004, U-005, U-010. | Ongoing. |
 
 ## Open unknowns
 
 Use stable IDs; never renumber an unknown after creating it.
 
 - **U-001 — Resolved:** root block with structural descendants; any block can be hoisted; space is not the boundary.
-- **U-002 — Partially resolved:** Move and `child -child_of→ parent` confirmed (D-005, D-011). Future Reference/Copy actions, multiple-parent policy, and browser fixture for legacy cycles remain open.
+- **U-002 — Partially resolved:** Move and `child -child_of→ parent` confirmed (D-005, D-011). The browser fixture now verifies that legacy cycles terminate in a non-expandable back-reference (R-031). Future Reference/Copy actions and multiple-parent policy remain open.
 - **U-003 — Resolved for initial slice:** edge-position storage + atomic Loom-core transactions implemented and live (D-012, D-015–D-018).
 - **U-004 — Implemented and hardened:** stable-ID `[[blk_…|Label]]` parser, current-title resolution, duplicate disambiguation, missing-target create/cancel, hoisting, atomic existing-body association, and in-bullet writing picker complete. The separate Quick capture surface was later removed (D-029). Custom aliases and unresolved-link visual treatment remain deferred.
 - **U-005 — Open:** scale (block search 200-cap, no offset) and SSE live updates with resynchronization after dropped events.
@@ -208,6 +208,14 @@ Use stable IDs; never renumber an unknown after creating it.
 - **Evidence:** `inline-links.ts` recognizes HTTP/HTTPS URLs for display after respecting Loom reference syntax; `inline-text.tsx` renders native new-tab anchors with `noopener noreferrer`. The change affects display only, not stored bodies or graph edges. `test/inline-links.test.ts` checks URL boundaries and scheme handling; `test/outline-inline-existing.test.tsx` covers root and bullet anchors, editing, and in-place Loom link navigation.
 - **Verification and rollout:** 50/50 Atlas unit tests and 9/9 relevant Outline browser tests passed, along with TypeScript, Biome and plugin checks. Atlas server and web reloaded via `pi-roam apply`; no Loom restart was needed.
 
+### R-031 — Legacy-cycle browser guard and Back restoration
+
+- **Main LLM decision:** external research **not needed**. Loom's cycle rules already exist locally, and Lemon selected both follow-ups.
+- **Targeted question:** Does a legacy `child_of` cycle terminate safely in the browser, and can Back restore the reading position after hoisting a neighbor?
+- **Evidence:** `test/outline-hoist.test.tsx` introduces a three-node legacy cycle through the fixture. It caught a back-reference that advertised expansion and could collapse an ancestor; `outline-view.tsx` now renders it as a leaf, and ArrowLeft returns to its parent without loading or collapsing the cycle.
+- **Evidence:** Outline's Back stack captures scroll position, open branches and Related disclosure. It restores them once the prior root, branches and Related have loaded, and returns keyboard focus to the followed Related link if it still exists. `test/outline-switch.test.tsx` exercises a scrolled pane with a delayed Related read.
+- **Verification and rollout:** 50/50 unit tests and 29/29 Outline browser tests passed, along with TypeScript, Biome, and plugin checks. Atlas server and web reloaded via `pi-roam apply`; no Loom restart or live graph writes were needed.
+
 ## Proposed work
 
 ### Phase 0 — Structural, association, inline-link, and legacy-overlay semantics
@@ -222,7 +230,7 @@ Use stable IDs; never renumber an unknown after creating it.
 ### Phase 1 — Malleable brainstorming vertical slice
 
 - [x] Loom core outline schema/API, Atlas V9–V11 contracts, Outline UI (hoisting, Enter/Tab/Shift-Tab Move, reorder, tangent branching, explicit overlays, Link distant block, whole-domain search, cycle prevention).
-- [ ] Add a dedicated browser fixture for a legacy cycle back-reference; core cycle and multiple-parent tests already pass.
+- [x] Add a dedicated browser fixture for a legacy cycle back-reference and verify it cannot expand or collapse an ancestor (R-031).
 
 ### Phase 2 — Inline titled links and deeper brainstorming
 
@@ -230,7 +238,7 @@ Use stable IDs; never renumber an unknown after creating it.
 - [ ] Define and implement custom aliases if Lemon later wants them.
 - [ ] Add paginated/arbitrary-depth block search beyond the 200-block cap (U-005).
 - [ ] Improve rapid association, backlinks, collapse, keyboard commands, and semantic-label presentation according to Lemon's observed workflow.
-- [x] **U-013:** Implement the root-level read-only Related disclosure with hoisting and context-sensitive defaults (D-028, R-027).
+- [x] **U-013:** Implement the root-level read-only Related disclosure with hoisting and context-sensitive defaults (D-028, R-027), and restore the previous position and disclosure on Back (R-031).
 - [ ] Add SSE consumption with resynchronization after dropped events if live updates become important (U-005).
 
 ### Phase 3A — Body-first writing (live, R-019)

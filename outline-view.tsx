@@ -9,6 +9,7 @@ import {
 	useEffect,
 	useEffectEvent,
 	useId,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -50,6 +51,28 @@ type Row = {
 };
 
 type PathEntry = { blockId: string; edgeId: string | undefined };
+type Neighborhood = Static<typeof NeighborhoodResult>;
+type RelatedRead = { blockId: string; neighborhood?: Neighborhood; error?: string };
+type ReturnPoint = {
+	id: string;
+	expanded: readonly string[];
+	relatedOpen: boolean;
+	relatedTarget?: string;
+	scroller: Element | null;
+	scrollTop: number;
+};
+
+function scrollContainer(view: HTMLElement | null): Element | null {
+	for (let parent = view?.parentElement; parent; parent = parent.parentElement) {
+		if (
+			parent.scrollHeight > parent.clientHeight &&
+			/^(auto|scroll|overlay)$/.test(getComputedStyle(parent).overflowY)
+		) {
+			return parent;
+		}
+	}
+	return document.scrollingElement;
+}
 
 function flattenRows(
 	parentId: string,
@@ -94,13 +117,15 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 	const action = useAction(held);
 	const lookup = useAction(held);
 	const inlineCreate = useAction(held);
+	const relatedRead = useAction(held);
 	const { t } = useMessages(messages);
 	const rootId = route.value.blockId;
 	const [pages, setPages] = useState<Record<string, Page>>({});
 	const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
 	const [loading, setLoading] = useState<ReadonlySet<string>>(new Set());
 	const [selectedEdgeId, setSelectedEdgeId] = useState<string>();
-	const [rootHistory, setRootHistory] = useState<string[]>([]);
+	const [rootHistory, setRootHistory] = useState<ReturnPoint[]>([]);
+	const [returnPoint, setReturnPoint] = useState<ReturnPoint>();
 	const [linkPicker, setLinkPicker] = useState<{
 		edgeId: string;
 		start: number;
@@ -113,7 +138,9 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 		createError?: string;
 	}>();
 	const writing = useOutlineWriting(held, pages, setPages, setExpanded, setSelectedEdgeId, loading, !!linkPicker);
+	const viewRef = useRef<HTMLDivElement>(null);
 	const treeRef = useRef<HTMLDivElement>(null);
+	const rootVisit = useRef(0);
 	const [toolsEdge, setToolsEdge] = useState<string>();
 	const [waitingForWrite, setWaitingForWrite] = useState(false);
 	const [pendingMove, setPendingMove] = useState<{ key: string; outdent: boolean }>();
@@ -121,6 +148,8 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 	const [associationRow, setAssociationRow] = useState<Row>();
 	const [associationsEdgeId, setAssociationsEdgeId] = useState<string>();
 	const [relatedVersion, setRelatedVersion] = useState(0);
+	const [related, setRelated] = useState<RelatedRead>();
+	const [relatedExpanded, setRelatedExpanded] = useState<boolean>();
 	const [editing, setEditing] = useState<Block>();
 	const [notice, setNotice] = useState<string>();
 	const [resolvedTitles, setResolvedTitles] = useState<ReadonlyMap<string, string>>(new Map());
@@ -129,6 +158,7 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 
 	const loadParent = useEffectEvent(async (parentId: string, append = false, cursor?: Cursor) => {
 		if (!read) return undefined;
+		const visit = rootVisit.current;
 		setLoading((current) => new Set(current).add(parentId));
 		try {
 			const result = await action.overlap((ctx) =>
@@ -141,7 +171,7 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 					ctx,
 				),
 			);
-			if (result.kind !== "done") return undefined;
+			if (result.kind !== "done" || rootVisit.current !== visit) return undefined;
 			setPages((current) => {
 				const previous = append ? current[parentId] : undefined;
 				const children = previous ? [...previous.children, ...result.value.children] : result.value.children;
@@ -153,16 +183,21 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 			});
 			return result.value;
 		} finally {
-			setLoading((current) => {
-				const next = new Set(current);
-				next.delete(parentId);
-				return next;
-			});
+			if (rootVisit.current === visit) {
+				setLoading((current) => {
+					const next = new Set(current);
+					next.delete(parentId);
+					return next;
+				});
+			}
 		}
 	});
 
-	useEffect(() => {
+	const resetRoot = useEffectEvent((id: string | undefined) => {
+		rootVisit.current++;
+		const previous = returnPoint?.id === id ? returnPoint : undefined;
 		setPages({});
+		setLoading(new Set());
 		setSelectedEdgeId(undefined);
 		setToolsEdge(undefined);
 		setAssociationRow(undefined);
@@ -170,9 +205,32 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 		setAssociationsEdgeId(undefined);
 		setResolvedTitles(new Map());
 		setLinkPicker(undefined);
-		setExpanded(new Set(rootId ? [rootId] : []));
-		if (rootId) void loadParent(rootId);
+		setRelated(undefined);
+		setRelatedExpanded(previous?.relatedOpen);
+		const branches = previous?.expanded ?? (id ? [id] : []);
+		setExpanded(new Set(branches));
+		for (const parentId of branches) void loadParent(parentId);
+	});
+	useEffect(() => {
+		resetRoot(rootId);
 	}, [rootId]);
+
+	const loadRelated = useEffectEvent(
+		(id: string) => read && relatedRead.overlap((ctx) => read.neighborhood({ blockId: id, depth: 1 }, ctx)),
+	);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: Reload after an explicit outline refresh.
+	useEffect(() => {
+		if (!rootId) return;
+		let current = true;
+		void loadRelated(rootId)?.then((result) => {
+			if (!current) return;
+			if (result.kind === "done") setRelated({ blockId: rootId, neighborhood: result.value });
+			else if (result.kind === "failed") setRelated({ blockId: rootId, error: result.error });
+		});
+		return () => {
+			current = false;
+		};
+	}, [rootId, relatedVersion]);
 
 	const refresh = useEffectEvent(async () => {
 		setRelatedVersion((version) => version + 1);
@@ -187,6 +245,21 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 		[rootId, children, expanded],
 	);
 	const rootPage = rootId ? pages[rootId] : undefined;
+	const relatedOpen = relatedExpanded ?? !rootPage?.children.length;
+	const relatedAtRoot = related?.blockId === rootId ? related : undefined;
+	useLayoutEffect(() => {
+		if (!returnPoint || returnPoint.id !== rootId || !rootPage || !relatedAtRoot) return;
+		// Wait for restored branches and Related so a short intermediate page cannot clamp the saved scroll offset.
+		if (returnPoint.expanded.some((id) => loading.has(id))) return;
+		if (returnPoint.relatedTarget) {
+			viewRef.current
+				?.querySelector<HTMLElement>(`[data-related-block="${CSS.escape(returnPoint.relatedTarget)}"]`)
+				?.focus({ preventScroll: true });
+		}
+		const scroller = returnPoint.scroller?.isConnected ? returnPoint.scroller : scrollContainer(viewRef.current);
+		if (scroller) scroller.scrollTop = returnPoint.scrollTop;
+		setReturnPoint(undefined);
+	}, [loading, relatedAtRoot, returnPoint, rootId, rootPage]);
 	const untitled = t("untitled");
 	const titles = useMemo(() => {
 		const result = new Map<string, string>();
@@ -276,15 +349,26 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 
 	if (!read) return <NotAvailable />;
 
-	const openRoot = (id: string, push: boolean) => {
+	const openRoot = (id: string, push: boolean, source?: "related") => {
 		if (writing.dirty) return;
 		const cleaned = id.trim();
 		if (!cleaned || cleaned === rootId) return;
+		const scroller = scrollContainer(viewRef.current);
 		if (push && rootId) {
-			setRootHistory((current) => [...current, rootId]);
+			const previous: ReturnPoint = {
+				id: rootId,
+				expanded: [...expanded],
+				relatedOpen,
+				...(source === "related" ? { relatedTarget: cleaned } : {}),
+				scroller,
+				scrollTop: scroller?.scrollTop ?? 0,
+			};
+			setRootHistory((current) => [...current, previous]);
 		} else {
 			setRootHistory([]);
 		}
+		setReturnPoint(undefined);
+		if (scroller) scroller.scrollTop = 0;
 		route.go({ blockId: cleaned });
 	};
 
@@ -293,10 +377,12 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 		const previous = rootHistory.at(-1);
 		if (!previous) return;
 		setRootHistory((current) => current.slice(0, -1));
-		route.go({ blockId: previous });
+		setReturnPoint(previous);
+		route.go({ blockId: previous.id });
 	};
 
 	const toggle = (row: Row) => {
+		if (row.cycle) return;
 		const id = row.child.block.id;
 		setExpanded((current) => {
 			const next = new Set(current);
@@ -800,7 +886,7 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 		if (event.target !== event.currentTarget) return;
 		const rowIndex = rows.indexOf(row);
 		const rowHasChildren = row.child.hasChildren || (pages[row.child.block.id]?.children.length ?? 0) > 0;
-		const rowExpanded = expanded.has(row.child.block.id);
+		const rowExpanded = !row.cycle && expanded.has(row.child.block.id);
 		if (!event.altKey && !event.ctrlKey && !event.metaKey) {
 			if (event.key === "ArrowDown") {
 				const next = rows[rowIndex + 1];
@@ -879,6 +965,7 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 
 	return (
 		<div
+			ref={viewRef}
 			className={styles.view}
 			onClickCapture={(event) => {
 				// Do not navigate away, change structure or launch a stale dialog while saving.
@@ -967,8 +1054,9 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 						const title = blockTitle(block, t("untitled"));
 						const active = writing.active === edgeId;
 						const editable = !!edit && !!machine && !pendingSplit;
-						const hasChildren = !draft && (row.child.hasChildren || !!pages[row.child.block.id]?.children.length);
-						const isExpanded = expanded.has(row.child.block.id);
+						const hasChildren =
+							!draft && !row.cycle && (row.child.hasChildren || !!pages[row.child.block.id]?.children.length);
+						const isExpanded = !row.cycle && expanded.has(row.child.block.id);
 						const pickerOpen = active && linkPicker?.edgeId === edgeId;
 						const pickerId = `inline-picker-${edgeId}`;
 						return (
@@ -1252,14 +1340,12 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 				<output className={styles.meta}>{waitingForWrite ? t("waitForWrite") : t("savingBody")}</output>
 			) : null}
 			{rootId && loading.has(rootId) ? <Text>{t("loadingNeighborhood")}</Text> : null}
-			{rootId && rootPage ? (
+			{rootPage && relatedAtRoot ? (
 				<RelatedBlocks
-					key={rootId}
-					held={held}
-					blockId={rootId}
-					hasChildren={rootPage.children.length > 0}
-					version={relatedVersion}
-					onOpen={(id) => openRoot(id, true)}
+					read={relatedAtRoot}
+					open={relatedOpen}
+					onToggle={() => setRelatedExpanded(!relatedOpen)}
+					onOpen={(id) => openRoot(id, true, "related")}
 				/>
 			) : null}
 
@@ -1522,8 +1608,6 @@ function AssociationEditor({
 	);
 }
 
-type Neighborhood = Static<typeof NeighborhoodResult>;
-
 function semanticConnections(neighborhood: Neighborhood) {
 	return [
 		...neighborhood.incoming.map((entry) => ({ ...entry, direction: "in" as const })),
@@ -1532,36 +1616,18 @@ function semanticConnections(neighborhood: Neighborhood) {
 }
 
 function RelatedBlocks({
-	held,
-	blockId,
-	hasChildren,
-	version,
+	read: { blockId, neighborhood, error },
+	open,
+	onToggle,
 	onOpen,
 }: {
-	held: Held;
-	blockId: string;
-	hasChildren: boolean;
-	version: number;
+	read: RelatedRead;
+	open: boolean;
+	onToggle: () => void;
 	onOpen: (blockId: string) => void;
 }) {
-	const read = held.can.read;
-	const inspector = useAction(held);
 	const { t } = useMessages(messages);
 	const listId = useId();
-	const [neighborhood, setNeighborhood] = useState<Neighborhood>();
-	const [expanded, setExpanded] = useState<boolean>();
-	const load = useEffectEvent(() => read && inspector.overlap((ctx) => read.neighborhood({ blockId, depth: 1 }, ctx)));
-	// biome-ignore lint/correctness/useExhaustiveDependencies: Reload after an explicit outline refresh.
-	useEffect(() => {
-		let current = true;
-		void load()?.then((result) => {
-			if (current && result.kind === "done") setNeighborhood(result.value);
-		});
-		return () => {
-			current = false;
-		};
-	}, [version]);
-
 	const neighbors = new Map<string, ReturnType<typeof semanticConnections>>();
 	if (neighborhood) {
 		for (const entry of semanticConnections(neighborhood)) {
@@ -1571,8 +1637,7 @@ function RelatedBlocks({
 			else neighbors.set(entry.block.id, [entry]);
 		}
 	}
-	if (!neighbors.size && !inspector.error) return null;
-	const open = expanded ?? !hasChildren;
+	if (!neighbors.size && !error) return null;
 	return (
 		<section className={styles.associationPanel} aria-label={t("relatedBlocks")}>
 			{neighbors.size > 0 ? (
@@ -1582,7 +1647,7 @@ function RelatedBlocks({
 						className={styles.relatedToggle}
 						aria-expanded={open}
 						aria-controls={listId}
-						onClick={() => setExpanded(!open)}
+						onClick={onToggle}
 					>
 						<span aria-hidden="true">{open ? "▾" : "▸"}</span> {t("relatedCount", neighbors.size)}
 					</button>
@@ -1593,6 +1658,7 @@ function RelatedBlocks({
 									<button
 										type="button"
 										className={`${styles.inlineLink} ${styles.relatedLink}`}
+										data-related-block={id}
 										onClick={() => onOpen(id)}
 									>
 										{blockTitle(entries[0]!.block, t("untitled"))}
@@ -1610,7 +1676,7 @@ function RelatedBlocks({
 					</ul>
 				</>
 			) : null}
-			<ErrorLine text={inspector.error} />
+			<ErrorLine text={error} />
 		</section>
 	);
 }

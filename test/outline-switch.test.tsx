@@ -3,7 +3,7 @@ import { afterEach, beforeEach, it } from "node:test";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { closePage, componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { HostedView } from "@earendil-works/pi-roam/v1/web";
-import { within } from "@testing-library/dom";
+import { waitFor, within } from "@testing-library/dom";
 import { useState } from "react";
 import { type AtlasId, AtlasKind, AtlasView } from "../contract.ts";
 import { ensureLoom, findEdges, seedRootConnections } from "./outline-view.node.ts";
@@ -20,7 +20,7 @@ it("switches Focus and Outline in place, with related blocks separate from struc
 	const Pane = ({ thing }: { thing: AtlasId }) => {
 		const [piece, setPiece] = useState<readonly string[]>(["blk_one"]);
 		return (
-			<section data-test-atlas-pane>
+			<section data-test-atlas-pane style={{ overflowY: "auto", height: "260px" }}>
 				<HostedView
 					target={{ kind: "thing", workspace: page.team, thing }}
 					view={AtlasView}
@@ -37,7 +37,8 @@ it("switches Focus and Outline in place, with related blocks separate from struc
 		</>,
 	);
 	await page.screen.findByRole("heading", { name: "One" });
-	const pane = document.querySelector("[data-test-atlas-pane]");
+	const pane = document.querySelector<HTMLElement>("[data-test-atlas-pane]");
+	assert.ok(pane);
 	const moves = page.moves.length;
 	await page.user.click(await page.screen.findByRole("button", { name: "Outline" }));
 	const search = await page.screen.findByRole("searchbox", { name: "Search for a block…" });
@@ -66,9 +67,15 @@ it("switches Focus and Outline in place, with related blocks separate from struc
 	assert.ok(longLink.scrollWidth > longLink.clientWidth, "long previews are clipped, not wrapped");
 	const badge = within(related).getByText("Incoming · answers");
 	assert.ok(badge.getBoundingClientRect().left >= longLink.getBoundingClientRect().right);
+	await page.user.click(within(tree).getByRole("button", { name: "Expand Two" }));
+	await within(tree).findByRole("treeitem", { name: "Four" });
 	const target = within(related).getByRole("button", { name: "Smashing Pumpkins" });
+	target.scrollIntoView({ block: "center" });
+	const previousScroll = pane.scrollTop;
+	assert.ok(previousScroll > 0);
 	await page.user.click(target);
 	await page.screen.findByRole("heading", { name: "Smashing Pumpkins" });
+	assert.equal(pane.scrollTop, 0);
 	const neighborToggle = await page.screen.findByRole("button", { name: "Related (2)" });
 	assert.equal(neighborToggle.getAttribute("aria-expanded"), "true");
 	const write = page.screen.getByRole("button", { name: "Write a bullet…" });
@@ -88,13 +95,28 @@ it("switches Focus and Outline in place, with related blocks separate from struc
 	assert.equal(page.screen.queryByRole("navigation", { name: "Back" }), null);
 	const rootHeader = document.querySelector<HTMLElement>("[data-outline-root]");
 	assert.ok(rootHeader);
+	const relatedRead = page.calls.holdAnswer(AtlasKind, "neighborhood");
 	await page.user.click(within(rootHeader).getByRole("button", { name: "Back" }));
+	await relatedRead.answered;
 	await page.screen.findByRole("heading", { name: "One" });
 	assert.equal(page.screen.queryByRole("button", { name: "Back" }), null);
+	await page.screen.findByRole("treeitem", { name: "Four" });
+	assert.equal(page.screen.queryByRole("button", { name: "Related (2)" }), null);
+	relatedRead.release();
 	assert.equal(
 		(await page.screen.findByRole("button", { name: "Related (2)" })).getAttribute("aria-expanded"),
-		"false",
+		"true",
 	);
+	const resumed = within(await page.screen.findByRole("region", { name: "Related blocks" })).getByRole("button", {
+		name: "Smashing Pumpkins",
+	});
+	await waitFor(() => {
+		assert.equal(document.activeElement, resumed);
+		assert.ok(
+			Math.abs(pane.scrollTop - previousScroll) <= 1,
+			`expected scroll ${previousScroll}, got ${pane.scrollTop}`,
+		);
+	});
 
 	await page.user.click(await page.screen.findByRole("button", { name: "Focus" }));
 	await page.screen.findByRole("textbox", { name: "Search blocks" });

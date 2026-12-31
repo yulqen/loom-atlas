@@ -2,6 +2,7 @@
 
 ### Changed
 
+- Outline: Back restores the previous scroll position, open branches, and Related disclosure after following a block.
 - Outline: keep block search without the raw root ID field, hide the always-on writing instructions, and use a
   click-to-write row in the outline instead of an Add child button in the root header.
 - Outline: keep Related previews left-aligned on one line, replace the visible breadcrumb trail with Back in the root
@@ -40,6 +41,7 @@
 
 ### Fixed
 
+- Outline: legacy structural cycles render as non-expandable back-references and cannot collapse an ancestor.
 - Tags accept both comma and semicolon separators, with readable validation instead of raw schema-pattern errors.
 - Apply view now reruns searches saved from the search screen instead of requiring another Search click.
 
