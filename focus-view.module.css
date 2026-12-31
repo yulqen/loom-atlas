@@ -649,6 +649,12 @@
 .linkRow span {
 	flex: 1;
 }
+.blockPicker {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	min-inline-size: 0;
+}
 .pickerRow {
 	display: flex;
 	gap: 0.5rem;

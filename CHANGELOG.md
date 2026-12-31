@@ -41,6 +41,7 @@
 
 ### Fixed
 
+- Outline: Escape dismisses block search results without selecting a result or clearing the query.
 - Outline: legacy structural cycles render as non-expandable back-references and cannot collapse an ancestor.
 - Tags accept both comma and semicolon separators, with readable validation instead of raw schema-pattern errors.
 - Apply view now reruns searches saved from the search screen instead of requiring another Search click.

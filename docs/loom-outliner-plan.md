@@ -216,6 +216,13 @@ Use stable IDs; never renumber an unknown after creating it.
 - **Evidence:** Outline's Back stack captures scroll position, open branches and Related disclosure. It restores them once the prior root, branches and Related have loaded, and returns keyboard focus to the followed Related link if it still exists. `test/outline-switch.test.tsx` exercises a scrolled pane with a delayed Related read.
 - **Verification and rollout:** 50/50 unit tests and 29/29 Outline browser tests passed, along with TypeScript, Biome, and plugin checks. Atlas server and web reloaded via `pi-roam apply`; no Loom restart or live graph writes were needed.
 
+### R-032 — Escape dismisses root search
+
+- **Main LLM decision:** external research **not needed**. Lemon reported a specific keyboard behavior in the existing picker; a local browser regression test verifies the fix.
+- **Targeted question:** Can Escape dismiss Outline search results without selecting a block or losing the query, whether focus is in the input or on a result?
+- **Evidence:** The initial fix listened only on the input, filter and result buttons; Lemon reported that Escape still did not close the live list. `link-pickers.tsx` now handles Escape while the popup is open, including focus on its scroll area or a blur to the document body. It returns focus to the search field when dismissing from the picker, and removes the list on an outside click without moving that click's target before release. ArrowDown, clicking the field, or typing can reopen it. `test/outline-hoist.test.tsx` covers those focus states, outside click, query preservation, and the unchanged root.
+- **Verification and rollout:** 50/50 Atlas unit tests and 5/5 relevant browser tests passed, along with TypeScript, Biome and plugin checks. Atlas was applied with no Loom restart. No pagination changes were made.
+
 ## Proposed work
 
 ### Phase 0 — Structural, association, inline-link, and legacy-overlay semantics

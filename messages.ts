@@ -54,6 +54,7 @@ export const messages = loomPlugin.messages({
 		statusOpen: "open",
 		statusAnswered: "answered",
 		connectSearch: "Find a block to connect…",
+		blockSearchResults: "Block search results",
 		searching: "Searching…",
 		undoDelete: "Undo delete",
 		archivedBlock: (title: string) => `Archived “${title}” in Loom.`,

@@ -1,6 +1,6 @@
 // The relationship and block pickers shared by the block and link dialogs.
 import { ErrorLine, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Block, Held } from "./block-editor.tsx";
 import { BLOCK_KINDS } from "./contract.ts";
 import styles from "./focus-view.module.css";
@@ -110,6 +110,8 @@ export function BlockPicker({
 	// Nothing is listed until the person turns to the picker; then recent blocks show before any typing.
 	const [open, setOpen] = useState(false);
 	const [results, setResults] = useState<Block[]>();
+	const picker = useRef<HTMLDivElement>(null);
+	const input = useRef<HTMLInputElement>(null);
 	const { overlap, error } = useAction(held);
 	const search = held.can.read?.search;
 	useEffect(() => {
@@ -125,6 +127,32 @@ export function BlockPicker({
 			clearTimeout(timer);
 		};
 	}, [open, query, kind, search, overlap]);
+	useEffect(() => {
+		if (!open) return;
+		const contains = (target: EventTarget | null) => target instanceof Node && !!picker.current?.contains(target);
+		const dismissOutside = (event: Event) => {
+			if (!contains(event.target)) setOpen(false);
+		};
+		const dismissOnEscape = (event: KeyboardEvent) => {
+			if (event.key !== "Escape" || event.isComposing) return;
+			// A press on the scrollbar can leave the document body focused instead of a picker control.
+			if (!contains(event.target) && event.target !== document.body) {
+				setOpen(false);
+				return;
+			}
+			event.preventDefault();
+			event.stopPropagation();
+			input.current?.focus({ preventScroll: true });
+			setOpen(false);
+		};
+		// Wait for the click: removing an in-flow list on pointerdown would move the outside target before release.
+		document.addEventListener("click", dismissOutside, true);
+		document.addEventListener("keydown", dismissOnEscape, true);
+		return () => {
+			document.removeEventListener("click", dismissOutside, true);
+			document.removeEventListener("keydown", dismissOnEscape, true);
+		};
+	}, [open]);
 	const choices = results?.filter((block) => !exclude.includes(block.id));
 	const close = () => {
 		setOpen(false);
@@ -132,17 +160,23 @@ export function BlockPicker({
 		setResults(undefined);
 	};
 	return (
-		<>
+		<div ref={picker} className={styles.blockPicker}>
 			<div className={styles.pickerRow}>
 				<input
+					ref={input}
 					type="search"
 					maxLength={200}
 					aria-label={searchLabel ?? t("connectSearch")}
 					placeholder={searchLabel ?? t("connectSearch")}
 					value={query}
 					onFocus={() => setOpen(true)}
+					onClick={() => setOpen(true)}
 					onKeyDown={(event) => {
 						if (event.key === "Enter") event.preventDefault();
+						else if (event.key === "ArrowDown" && !open) {
+							event.preventDefault();
+							setOpen(true);
+						}
 					}}
 					onChange={(event) => {
 						setOpen(true);
@@ -166,7 +200,8 @@ export function BlockPicker({
 				</select>
 			</div>
 			{open ? (
-				<div className={styles.choices}>
+				// biome-ignore lint/a11y/noNoninteractiveTabindex: The scrollable results region must support keyboard scrolling.
+				<section className={styles.choices} aria-label={t("blockSearchResults")} tabIndex={0}>
 					{choices?.map((block) => (
 						<button
 							key={block.id}
@@ -186,8 +221,8 @@ export function BlockPicker({
 					{choices?.length === 0 ? t("noResults") : null}
 					{choices === undefined && !error ? t("searching") : null}
 					<ErrorLine text={error} />
-				</div>
+				</section>
 			) : null}
-		</>
+		</div>
 	);
 }
