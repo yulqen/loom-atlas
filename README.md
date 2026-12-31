@@ -123,8 +123,12 @@ The Loom port defaults to 8788; `LEMON_LOOM_PORT` in the server's environment po
 host stays loopback on the selected Machine — no caller-supplied URL is accepted). The test fixtures bind an
 ephemeral port and set it themselves, so the suite runs beside a real Loom.
 
-## Known limitation
+## Search limits
 
-Loom's block search caps results at 200 and has no offset. Atlas sends text, space, kind, and all-tag filters to Loom
-before that limit, and space retains Loom's descendant-space behavior. A robust whole-graph Atlas still needs
-pagination, a separate read-only projection, or eventually a small Loom API addition.
+Outline's root block search can **Load more** in 50-result pages on Loom services that support pagination.
+Atlas V15 opts in with `GET /api/blocks?limit=50&offset=0`: Loom returns `{ blocks, nextOffset? }` and omits
+`nextOffset` on the final page. The API bounds offsets to 0–1,000,000. A request without `offset` still returns a
+plain array capped at 200; older Loom services also return the first page as a plain array, so Atlas doesn't show
+**Load more** on those services.
+Filters apply before paging, and space includes descendant spaces. Pages aren't a snapshot: edits between reads can
+move blocks, so restart a search for fresh results. The inline `[[` picker and other search surfaces remain unpaginated.

@@ -1,6 +1,6 @@
 // The relationship and block pickers shared by the block and link dialogs.
 import { ErrorLine, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Block, Held } from "./block-editor.tsx";
 import { BLOCK_KINDS } from "./contract.ts";
 import styles from "./focus-view.module.css";
@@ -93,40 +93,98 @@ export function RelationPicker({
 	);
 }
 
+type PickerPage = { blocks: Block[]; nextOffset?: number };
+
 export function BlockPicker({
 	held,
 	exclude,
 	onPick,
 	searchLabel,
+	paginate = false,
 }: {
 	held: Held;
 	exclude: readonly string[];
 	onPick: (block: Block) => void;
 	searchLabel?: string;
+	paginate?: boolean;
 }) {
 	const { t } = useMessages(messages);
 	const [query, setQuery] = useState("");
 	const [kind, setKind] = useState("");
 	// Nothing is listed until the person turns to the picker; then recent blocks show before any typing.
 	const [open, setOpen] = useState(false);
-	const [results, setResults] = useState<Block[]>();
+	const [page, setPage] = useState<PickerPage>();
+	const [loadingMore, setLoadingMore] = useState(false);
+	const [error, setError] = useState<string>();
 	const picker = useRef<HTMLDivElement>(null);
 	const input = useRef<HTMLInputElement>(null);
-	const { overlap, error } = useAction(held);
+	const results = useRef<HTMLElement>(null);
+	const moreButton = useRef<HTMLButtonElement>(null);
+	const focusResult = useRef<string | undefined>(undefined);
+	const loadMore = useRef<(() => void) | undefined>(undefined);
+	const { overlap } = useAction(held);
 	const search = held.can.read?.search;
-	useEffect(() => {
+	const searchPage = paginate ? held.can.read?.searchPage : undefined;
+	useLayoutEffect(() => {
+		setPage(undefined);
+		setError(undefined);
+		setLoadingMore(false);
+		focusResult.current = undefined;
+		if (!open || (!searchPage && !search)) return;
 		let active = true;
-		if (!open || !search) return;
-		const timer = setTimeout(async () => {
-			const args = { ...(query.trim() ? { query: query.trim() } : {}), ...(kind ? { kind } : {}), limit: 50 };
-			const result = await overlap((ctx) => search(args, ctx));
-			if (active && result.kind === "done") setResults(result.value);
-		}, 220);
+		let pending = false;
+		let current: PickerPage | undefined;
+		const args = { ...(query.trim() ? { query: query.trim() } : {}), ...(kind ? { kind } : {}), limit: 50 };
+		const load = async (offset: number) => {
+			if (!active || pending) return;
+			pending = true;
+			setLoadingMore(offset > 0);
+			setError(undefined);
+			const result = await overlap(async (ctx): Promise<PickerPage> => {
+				if (searchPage) return searchPage({ ...args, offset }, ctx);
+				return { blocks: search ? await search(args, ctx) : [] };
+			});
+			if (!active) return;
+			pending = false;
+			setLoadingMore(false);
+			if (result.kind === "failed") {
+				setError(result.error);
+				return;
+			}
+			const previous = current?.blocks ?? [];
+			const seen = new Set(previous.map((block) => block.id));
+			const added = result.value.blocks.filter((block) => {
+				if (seen.has(block.id)) return false;
+				seen.add(block.id);
+				return true;
+			});
+			if (offset > 0 && document.activeElement === moreButton.current) {
+				focusResult.current = added[0]?.id ?? (result.value.nextOffset === undefined ? "" : undefined);
+			}
+			current = { blocks: [...previous, ...added], nextOffset: result.value.nextOffset };
+			setPage(current);
+		};
+		loadMore.current = () => {
+			if (current?.nextOffset !== undefined) void load(current.nextOffset);
+		};
+		const timer = setTimeout(() => void load(0), 220);
 		return () => {
 			active = false;
+			loadMore.current = undefined;
 			clearTimeout(timer);
 		};
-	}, [open, query, kind, search, overlap]);
+	}, [open, query, kind, search, searchPage, overlap]);
+	// After appending, move from the Load more control to the first new result if the control still had focus.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: focus after the new page's buttons have committed
+	useLayoutEffect(() => {
+		const id = focusResult.current;
+		focusResult.current = undefined;
+		if (id === undefined) return;
+		const result = id
+			? results.current?.querySelector<HTMLButtonElement>(`[data-picker-block="${CSS.escape(id)}"]`)
+			: null;
+		(result ?? results.current)?.focus();
+	}, [page]);
 	useEffect(() => {
 		if (!open) return;
 		const contains = (target: EventTarget | null) => target instanceof Node && !!picker.current?.contains(target);
@@ -153,11 +211,10 @@ export function BlockPicker({
 			document.removeEventListener("keydown", dismissOnEscape, true);
 		};
 	}, [open]);
-	const choices = results?.filter((block) => !exclude.includes(block.id));
+	const choices = page?.blocks.filter((block) => !exclude.includes(block.id));
 	const close = () => {
 		setOpen(false);
 		setQuery("");
-		setResults(undefined);
 	};
 	return (
 		<div ref={picker} className={styles.blockPicker}>
@@ -180,7 +237,6 @@ export function BlockPicker({
 					}}
 					onChange={(event) => {
 						setOpen(true);
-						setResults(undefined);
 						setQuery(event.target.value);
 					}}
 				/>
@@ -189,7 +245,6 @@ export function BlockPicker({
 					value={kind}
 					onChange={(event) => {
 						setOpen(true);
-						setResults(undefined);
 						setKind(event.target.value);
 					}}
 				>
@@ -201,10 +256,11 @@ export function BlockPicker({
 			</div>
 			{open ? (
 				// biome-ignore lint/a11y/noNoninteractiveTabindex: The scrollable results region must support keyboard scrolling.
-				<section className={styles.choices} aria-label={t("blockSearchResults")} tabIndex={0}>
+				<section ref={results} className={styles.choices} aria-label={t("blockSearchResults")} tabIndex={0}>
 					{choices?.map((block) => (
 						<button
 							key={block.id}
+							data-picker-block={block.id}
 							type="button"
 							className={styles.resultButton}
 							onClick={() => {
@@ -220,6 +276,16 @@ export function BlockPicker({
 					))}
 					{choices?.length === 0 ? t("noResults") : null}
 					{choices === undefined && !error ? t("searching") : null}
+					{page?.nextOffset !== undefined ? (
+						<button
+							ref={moreButton}
+							type="button"
+							aria-disabled={loadingMore}
+							onClick={() => loadMore.current?.()}
+						>
+							{loadingMore ? t("searching") : t("loadMore")}
+						</button>
+					) : null}
 					<ErrorLine text={error} />
 				</section>
 			) : null}

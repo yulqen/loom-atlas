@@ -10,6 +10,8 @@
 
 ### Added
 
+- Outline: **Load more** appends root search results when the Loom service supports pagination.
+
 - Outline: HTTP and HTTPS URLs in root and bullet text open in a new browser tab without changing Loom link navigation.
 - Outline: **Related (n)** shows the root's direct semantic neighbors separately from editable bullets. It starts
   collapsed when the root has structural children and open otherwise. Select a neighbor to hoist it without changing links.

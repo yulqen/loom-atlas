@@ -14,6 +14,7 @@ import {
 	type Schema,
 	type Static,
 	str,
+	union,
 } from "@earendil-works/pi-roam/v1";
 import type { MachineFetch } from "@earendil-works/pi-roam/v1/environments";
 import type {
@@ -21,6 +22,8 @@ import type {
 	AssociateInlineArgs,
 	AssociationResult,
 	BlockQuery,
+	BlockSearchPage,
+	BlockSearchPageArgs,
 	BlockSummary,
 	BlocksByIdsArgs,
 	CreateBlock,
@@ -134,11 +137,7 @@ export async function loomRelations(fetcher: MachineFetch, signal?: AbortSignal)
 		.sort();
 }
 
-export async function loomBlocks(
-	fetcher: MachineFetch,
-	query: Static<typeof BlockQuery>,
-	signal?: AbortSignal,
-): Promise<Static<typeof BlockSummary>[]> {
+function blockSearchURL(query: Static<typeof BlockQuery>): URL {
 	const url = new URL("/api/blocks", loomBase());
 	if (query.query !== undefined) url.searchParams.set("q", query.query);
 	if (query.space !== undefined) url.searchParams.set("space", query.space);
@@ -148,9 +147,39 @@ export async function loomBlocks(
 	// Loom applies every search filter before LIMIT. In particular, space includes descendant spaces and tags are
 	// all-required, so Atlas must not post-filter these results with different semantics.
 	url.searchParams.set("limit", String(query.limit ?? 20));
-	const response = await fetcher(url, { signal: requestSignal(signal) });
+	return url;
+}
+
+export async function loomBlocks(
+	fetcher: MachineFetch,
+	query: Static<typeof BlockQuery>,
+	signal?: AbortSignal,
+): Promise<Static<typeof BlockSummary>[]> {
+	const response = await fetcher(blockSearchURL(query), { signal: requestSignal(signal) });
 	const wire = await readJson(response, arr(WireBlock));
 	return wire.map(blockOf);
+}
+
+const WireBlockSearchPage = union([
+	open(obj({ blocks: arr(WireBlock), nextOffset: opt(int({ min: 1, max: 1_000_000 })) })),
+	arr(WireBlock),
+]);
+
+export async function loomBlockSearchPage(
+	fetcher: MachineFetch,
+	query: Static<typeof BlockSearchPageArgs>,
+	signal?: AbortSignal,
+): Promise<Static<typeof BlockSearchPage>> {
+	const url = blockSearchURL(query);
+	url.searchParams.set("offset", String(query.offset));
+	const response = await fetcher(url, { signal: requestSignal(signal) });
+	const wire = await readJson(response, WireBlockSearchPage);
+	// Older Loom services ignore offset and return just the first page. Don't advertise a continuation.
+	if (Array.isArray(wire)) return { blocks: wire.map(blockOf) };
+	return {
+		blocks: wire.blocks.map(blockOf),
+		...(wire.nextOffset !== undefined ? { nextOffset: wire.nextOffset } : {}),
+	};
 }
 
 export async function loomNeighborhood(

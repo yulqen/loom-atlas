@@ -39,6 +39,7 @@ import {
 import { filterNeighborhood, normalizeFilters } from "./filters.ts";
 import {
 	loomAssociateInline,
+	loomBlockSearchPage,
 	loomBlocks,
 	loomBlocksByIds,
 	loomCreateOutlineChild,
@@ -148,6 +149,7 @@ function serveAtlas(host: Parameters<typeof thingServer>[0]): void {
 				facets: async (_args, ctx) => loomFacets(await fetcher(ctx), ctx.abortSignal),
 				health: async (_args, ctx) => loomHealth(await fetcher(ctx), ctx.abortSignal),
 				search: async (query, ctx) => loomBlocks(await fetcher(ctx), query, ctx.abortSignal),
+				searchPage: async (query, ctx) => loomBlockSearchPage(await fetcher(ctx), query, ctx.abortSignal),
 				neighborhood: async ({ blockId, depth, filters }, ctx) => {
 					const result = await loomNeighborhood(await fetcher(ctx), blockId, depth ?? 1, ctx.abortSignal);
 					return filters === undefined ? result : filterNeighborhood(result, normalizeFilters(filters));

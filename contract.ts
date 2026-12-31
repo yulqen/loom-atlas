@@ -590,7 +590,30 @@ const AtlasKindV14 = AtlasKindV13.evolve((e) =>
 		}),
 );
 
-export const AtlasKind = AtlasKindV14;
+export const BlockSearchPageArgs = obj({
+	...blockQueryFields,
+	status: opt(questionStatus),
+	offset: int({ min: 0, max: 1_000_000 }),
+});
+export const BlockSearchPage = obj({ blocks: arr(BlockSummary), nextOffset: opt(int({ min: 1, max: 1_000_000 })) });
+
+/** V15 adds an opt-in page read without changing existing search callers. */
+export const AtlasKind = AtlasKindV14.evolve((e) =>
+	e.addMethod("searchPage", BlockSearchPageArgs, BlockSearchPage).changeTick("read", {
+		gives: [
+			"machine",
+			"health",
+			"search",
+			"neighborhood",
+			"savedViews",
+			"relations",
+			"facets",
+			"outlineChildren",
+			"blocksByIds",
+			"searchPage",
+		],
+	}),
+);
 
 export type AtlasId = IdOf<typeof AtlasKind>;
 export const AtlasId = str<AtlasId>();

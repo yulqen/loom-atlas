@@ -990,6 +990,7 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 					held={held}
 					exclude={[]}
 					searchLabel={t("outlineSearch")}
+					paginate
 					onPick={(block) => openRoot(block.id, false)}
 				/>
 			</section>

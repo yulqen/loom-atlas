@@ -33,6 +33,8 @@ let counter = 0;
 let associations: Edge[] = [];
 let canSplit = true;
 let canMerge = true;
+let failNextSearchPage = false;
+let paginatedSearch = true;
 
 export async function setSplitSupport(supported: boolean) {
 	canSplit = supported;
@@ -46,6 +48,8 @@ export async function resetLoom(): Promise<void> {
 	counter = 0;
 	canSplit = true;
 	canMerge = true;
+	failNextSearchPage = false;
+	paginatedSearch = true;
 	associations = [];
 	blocks = new Map();
 	children = new Map();
@@ -83,6 +87,23 @@ export async function resetLoom(): Promise<void> {
 // Model a pre-validation edge: current Loom refuses to create this through the write API.
 export async function seedLegacyOutlineCycle(): Promise<void> {
 	children.set("blk_four", [child(blocks.get("blk_one")!, "edg_legacy_cycle", "blk_four", 0)]);
+}
+
+export async function seedSearchPages(): Promise<void> {
+	for (let index = 1; index <= 101; index++) {
+		const item = block(`blk_page_${index}`, "thought", `Page match ${index}`, "general");
+		blocks.set(item.id, item);
+	}
+	const other = block("blk_page_entity", "entity", "Page match entity", "general");
+	blocks.set(other.id, other);
+}
+
+export async function failNextContinuation(): Promise<void> {
+	failNextSearchPage = true;
+}
+
+export async function setSearchPagination(supported: boolean): Promise<void> {
+	paginatedSearch = supported;
 }
 
 export async function seedWebLinks(): Promise<void> {
@@ -151,16 +172,23 @@ export async function startLoom(): Promise<void> {
 				const kind = url.searchParams.get("kinds")?.toLowerCase();
 				const space = url.searchParams.get("space");
 				const limit = Math.min(200, Math.max(1, Number(url.searchParams.get("limit")) || 20));
-				const result = [...blocks.values()]
-					.filter(
-						(candidate) =>
-							!candidate.archived &&
-							(kind === undefined || candidate.kind === kind) &&
-							(space === null || candidate.space === space) &&
-							(query === "" || `${candidate.title} ${candidate.body}`.toLowerCase().includes(query)),
-					)
-					.slice(0, limit);
-				response.end(JSON.stringify(result));
+				const paged = paginatedSearch && url.searchParams.has("offset");
+				const offset = paged ? Number(url.searchParams.get("offset")) : 0;
+				if (offset > 0 && failNextSearchPage) {
+					failNextSearchPage = false;
+					response.writeHead(503).end("Search temporarily unavailable");
+					return;
+				}
+				const matches = [...blocks.values()].filter(
+					(candidate) =>
+						!candidate.archived &&
+						(kind === undefined || candidate.kind === kind) &&
+						(space === null || candidate.space === space) &&
+						(query === "" || `${candidate.title} ${candidate.body}`.toLowerCase().includes(query)),
+				);
+				const result = matches.slice(offset, offset + limit);
+				const nextOffset = offset + limit < matches.length ? offset + limit : undefined;
+				response.end(JSON.stringify(paged ? { blocks: result, nextOffset } : result));
 				return;
 			}
 			if (url.pathname === "/api/edges" && request.method === "GET") {
