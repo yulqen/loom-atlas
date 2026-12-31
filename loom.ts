@@ -491,6 +491,10 @@ export async function loomOutlineChildren(
 	if (input.afterPosition !== undefined) url.searchParams.set("afterPosition", String(input.afterPosition));
 	if (input.afterEdgeId !== undefined) url.searchParams.set("afterEdgeId", input.afterEdgeId);
 	const wire = await readJson(await fetcher(url, { signal: requestSignal(signal) }), WireOutlineChildrenResult);
+	if (wire.parent.archived)
+		throw invalid("args", "This block is archived.", {
+			message: "This block is archived. Return to search to open another block.",
+		});
 	return {
 		parent: blockOf(wire.parent),
 		...(wire.canSplit ? { canSplit: true } : {}),

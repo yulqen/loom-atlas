@@ -153,7 +153,8 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 	const [relatedVersion, setRelatedVersion] = useState(0);
 	const [related, setRelated] = useState<RelatedRead>();
 	const [relatedExpanded, setRelatedExpanded] = useState<boolean>();
-	const [editing, setEditing] = useState<Block>();
+	const [editor, setEditor] = useState<{ mode: "edit" | "delete"; block: Block }>();
+	const [archived, setArchived] = useState<Block>();
 	const [notice, setNotice] = useState<string>();
 	const [resolvedTitles, setResolvedTitles] = useState<ReadonlyMap<string, string>>(new Map());
 	const dismissedPicker = useRef<{ edgeId: string; start: number; query: string } | undefined>(undefined);
@@ -234,9 +235,10 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 		};
 	}, [rootId, relatedVersion]);
 
-	const refresh = useEffectEvent(async () => {
+	const refresh = useEffectEvent(async (skipId?: string) => {
 		setRelatedVersion((version) => version + 1);
 		const ids = new Set([...(rootId ? [rootId] : []), ...Object.keys(pages)]);
+		ids.delete(skipId ?? "");
 		await Promise.all([...ids].map((id) => loadParent(id)));
 	});
 
@@ -405,6 +407,62 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 		route.go({ blockId: previous.id });
 	};
 
+	const finishBlockWrite = (block: Block) => {
+		setEditor(undefined);
+		if (editor?.mode !== "delete") {
+			void refresh();
+			return;
+		}
+		setNotice(undefined);
+		setArchived(block);
+		setToolsEdge(undefined);
+		setAssociationsEdgeId(undefined);
+		setAssociationRow(undefined);
+		setOverlayRow(undefined);
+		setSelectedEdgeId(undefined);
+		setResolvedTitles((current) => {
+			const next = new Map(current);
+			next.delete(block.id);
+			return next;
+		});
+		const history = rootHistory
+			.filter((point) => point.id !== block.id)
+			.map((point) => ({ ...point, expanded: point.expanded.filter((id) => id !== block.id) }));
+		if (block.id === rootId) {
+			const previous = history.pop();
+			setRootHistory(history);
+			setReturnPoint(previous);
+			route.go(previous ? { blockId: previous.id } : {});
+			return;
+		}
+		setRootHistory(history);
+		setExpanded((current) => new Set([...current].filter((id) => id !== block.id)));
+		setPages((current) =>
+			Object.fromEntries(
+				Object.entries(current)
+					.filter(([id]) => id !== block.id)
+					.map(([id, page]) => [
+						id,
+						{ ...page, children: page.children.filter(({ block: child }) => child.id !== block.id) },
+					]),
+			),
+		);
+		void refresh(block.id);
+	};
+
+	const undoDelete = async () => {
+		if (!edit || !machine || archived?.updatedAt === undefined || writing.dirty) return;
+		const expectedUpdatedAt = archived.updatedAt;
+		const result = await action.run((ctx) =>
+			edit.archiveBlock({ machine, blockId: archived.id, archived: false, expectedUpdatedAt }, ctx),
+		);
+		if (result.kind !== "done") return;
+		setArchived(undefined);
+		setNotice(t("restoredBlock"));
+		if (rootId) void refresh();
+		else openRoot(result.value.id, false);
+	};
+
 	const toggle = (row: Row) => {
 		if (row.cycle) return;
 		const id = row.child.block.id;
@@ -543,18 +601,24 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 		if (!edit || !machine || action.pending) return;
 		const page = pages[row.parentId];
 		if (!page) return;
-		const ids = page.children.map((child) => child.structuralEdge.id);
-		const index = ids.indexOf(row.child.structuralEdge.id);
-		const other = index + direction;
-		if (index < 0 || other < 0 || other >= ids.length) return;
-		[ids[index], ids[other]] = [ids[other]!, ids[index]!];
+		const index = page.children.findIndex((child) => child.structuralEdge.id === row.child.structuralEdge.id);
+		const neighbor = page.children[index + direction];
+		if (index < 0 || !neighbor) return;
+		// Swap the visible pair with a same-parent move. A full permutation would omit
+		// preserved edges for archived blocks (and siblings in unloaded pages).
+		const [moving, anchor] = direction < 0 ? [neighbor, row.child] : [row.child, neighbor];
 		const result = await action.run((ctx) =>
-			edit.reorderOutlineChildren(
+			edit.moveOutlineChild(
 				{
 					machine,
-					parentId: row.parentId,
-					expectedParentRevision: page.parentRevision,
-					orderedStructuralEdgeIds: ids,
+					structuralEdgeId: moving.structuralEdge.id,
+					toParentId: row.parentId,
+					expected: {
+						childRevision: moving.childRevision,
+						fromParentRevision: page.parentRevision,
+						toParentRevision: page.parentRevision,
+					},
+					placement: { afterEdgeId: anchor.structuralEdge.id },
 				},
 				ctx,
 			),
@@ -1026,6 +1090,11 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 				/>
 			</section>
 
+			{rootId && !rootPage && rootHistory.length > 0 ? (
+				<Button hierarchy="tertiary" onClick={back}>
+					{t("back")}
+				</Button>
+			) : null}
 			{rootId && rootPage ? (
 				<>
 					<section className={styles.root} data-outline-root>
@@ -1041,9 +1110,21 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 									{t("back")}
 								</Button>
 							) : null}
-							<Button disabled={!edit || action.pending} onClick={() => setEditing(rootPage.parent)}>
+							<Button
+								disabled={!edit || action.pending}
+								onClick={() => setEditor({ mode: "edit", block: rootPage.parent })}
+							>
 								{t("editShort")}
 							</Button>
+							{edit ? (
+								<Button
+									hierarchy="tertiary"
+									disabled={action.pending}
+									onClick={() => setEditor({ mode: "delete", block: rootPage.parent })}
+								>
+									{t("deleteShort")}
+								</Button>
+							) : null}
 						</div>
 					</section>
 					{rootPage.parent.body ? (
@@ -1069,6 +1150,14 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 			) : null}
 			<ErrorLine text={action.error} />
 			{notice ? <Text>{notice}</Text> : null}
+			{edit && archived ? (
+				<div className={styles.rowActions}>
+					<output>{t("archivedBlock", blockTitle(archived, untitled).slice(0, 64))}</output>
+					<Button hierarchy="tertiary" disabled={action.pending} onClick={() => void undoDelete()}>
+						{t("undoDelete")}
+					</Button>
+				</div>
+			) : null}
 
 			{rootId ? (
 				<div ref={treeRef} className={styles.tree} role="tree" aria-label={t("outline")}>
@@ -1311,10 +1400,19 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 											<Button
 												hierarchy="tertiary"
 												disabled={!edit || action.pending}
-												onClick={() => setEditing(row.child.block)}
+												onClick={() => setEditor({ mode: "edit", block: block })}
 											>
 												{t("editShort")}
 											</Button>
+											{edit && !row.cycle ? (
+												<Button
+													hierarchy="tertiary"
+													disabled={action.pending}
+													onClick={() => setEditor({ mode: "delete", block })}
+												>
+													{t("deleteShort")}
+												</Button>
+											) : null}
 										</div>
 									) : null}
 								</div>
@@ -1383,17 +1481,15 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 				/>
 			) : null}
 
-			{editing ? (
+			{edit && editor ? (
 				<BlockEditor
 					held={held}
-					mode="edit"
-					focus={editing}
-					defaultSpace={editing.space}
-					onClose={() => setEditing(undefined)}
-					onDone={() => {
-						setEditing(undefined);
-						void refresh();
-					}}
+					mode={editor.mode}
+					focus={editor.block}
+					defaultSpace={editor.block.space}
+					deleteDetail={t("outlineDeleteDescendants")}
+					onClose={() => setEditor(undefined)}
+					onDone={finishBlockWrite}
 					onLinked={() => void refresh()}
 				/>
 			) : null}

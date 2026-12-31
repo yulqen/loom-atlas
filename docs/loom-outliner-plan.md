@@ -49,7 +49,7 @@ An **outline view** is a malleable projection over Loom for brainstorming, not a
 
 - Blocks already have ID, kind, space, title, body, tags, and timestamps; edges have ID, endpoints, relation, optional `position`, and note.
 - V9–V14 Atlas contracts add lazy outline reads (`outlineChildren`), atomic create/move/reorder/remove/split/merge (`createOutlineChild`, `moveOutlineChild`, `reorderOutlineChildren`, `removeOutlineChild`, `splitOutlineChild`, `mergeOutlineChild`), atomic inline association (`associateInlineLink`), and batch target lookup (`blocksByIds`). V13 adds inline mentions on child creation; V14 adds split-suffix mentions and safe merge.
-- Outline UI provides pane-local Focus ↔ Outline switching, root search/hoisting with a Back button in the root header, lazy expansion/pagination, body-first in-place writing (Phase 3A), atomic mid-body splitting (Phase 3B), inline `[[` reference picking (Phase 3C), row-level Associations panel, Link distant block editor, and explicit semantic overlays.
+- Outline UI provides pane-local Focus ↔ Outline switching, root search/hoisting with a Back button in the root header, lazy expansion/pagination, body-first in-place writing (Phase 3A), atomic mid-body splitting (Phase 3B), inline `[[` reference picking (Phase 3C), row-level Associations panel, Link distant block editor, and explicit semantic overlays. Root and bullet Delete reuse the Focus archive and Undo behavior (R-035).
 - Atlas V15 supports **Load more** in Outline’s root search (live, R-033) and the inline `[[` picker (implemented locally, R-034). Other search surfaces still use the unpaginated read.
 - SSE transport was probed successfully, but Atlas does not yet consume a live event stream: `README.md`, `docs/transport-spike.md`.
 
@@ -240,6 +240,15 @@ Use stable IDs; never renumber an unknown after creating it.
 - **Creation guard:** only offer creation once no further pages are available and no loaded title exactly matches (ignoring case and outer whitespace). This is a UI safeguard, not a global uniqueness constraint. Older Loom services still return an unpaginated first page.
 - **Verification:** `npm run check`, 50 Atlas unit tests, and all 13 inline-writing, inline-pagination, and navigation browser tests passed. `test/outline-inline-pagination.test.tsx` exercises keyboard loading and insertion, the later exact-title match, retry, creation after only partial matches, and a late page after changing the query.
 - **Rollout:** Atlas-only follow-up; no Loom changes or restart needed if root pagination is already live. Not yet applied.
+
+### R-035 — Delete a block without leaving Outline
+
+- **Main LLM decision:** external research **not needed**. Focus already defines recoverable Delete, and local Loom contracts and browser fixtures cover archive, restoration, permissions, and navigation.
+- **Targeted question:** Can the writer delete the root or a bullet in Outline, keep working there, and restore it without removing a subtree or links?
+- **Evidence:** `outline-view.tsx` adds Delete in the root header and the bullet actions, reusing `block-editor.tsx`'s confirmation and version-checked archive call. Undo uses the returned version. Deleting a hoisted root returns to the prior root or, when there is none, root search. Descendants and edges remain in Loom. `loom.ts` refuses to reopen an archived root via a retained link.
+- **Evidence:** sibling up/down uses a same-parent move rather than submitting a full permutation of visible edges, so archived siblings with preserved edges don't prevent reordering.
+- **Verification:** Atlas checks, 50 unit tests, and 41 Outline browser cases passed (40 in the full run and the retained-link Back regression separately). `test/outline-delete.test.tsx` covers cancel, confirmation, failure, Undo, descendants and edges, reordering, fallback navigation, and viewer permissions.
+- **Rollout:** Atlas-only; no Loom rebuild, restart, or migration. Not yet applied.
 
 ## Proposed work
 

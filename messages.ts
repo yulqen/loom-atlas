@@ -22,6 +22,8 @@ export const messages = loomPlugin.messages({
 		invalidRelation: "Relationships start with a letter and use letters, numbers or underscores (40 characters max).",
 		deleteExplanation:
 			"This archives the block in Loom for everyone. It disappears from search and connections. Links are preserved, but any pin is cleared.",
+		outlineDeleteDescendants:
+			"Descendants are not deleted. They stay in Loom, but this branch is hidden in Outline until the block is restored.",
 		linksFromNew: "Links from this new block",
 		removeLink: "Remove",
 		addLink: "Add link",

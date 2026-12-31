@@ -115,6 +115,12 @@ export async function setSearchPagination(supported: boolean): Promise<void> {
 	paginatedSearch = supported;
 }
 
+export async function seedExtraSibling(): Promise<void> {
+	const item = block("blk_five", "thought", "Five", "general");
+	blocks.set(item.id, item);
+	children.get("blk_one")!.push(child(item, "edg_five", "blk_one", 2));
+}
+
 export async function seedWebLinks(): Promise<void> {
 	blocks.get("blk_one")!.body = "Root reference: https://example.com/root.";
 	blocks.get("blk_two")!.body = "See https://example.org/bullet and [[blk_gish|Gish]].";
@@ -277,7 +283,7 @@ export async function startLoom(): Promise<void> {
 						...(canSplit ? { canSplit: true } : {}),
 						...(canMerge ? { canMerge: true } : {}),
 						parentRevision: revisions.get(parentId) ?? 0,
-						children: page.map(presentChild),
+						children: page.filter((item) => !item.block.archived).map(presentChild),
 						...(hasMore && last?.structuralEdge.position !== undefined
 							? {
 									nextCursor: {
@@ -579,6 +585,7 @@ export async function startLoom(): Promise<void> {
 				}
 				if (request.method === "PATCH") {
 					const patch = await readJson(request);
+					if (typeof patch.archived === "boolean") existing.archived = patch.archived;
 					existing.title = patch.title ?? existing.title;
 					existing.body = patch.body ?? existing.body;
 					existing.kind = patch.kind ?? existing.kind;
@@ -602,7 +609,9 @@ export async function startLoom(): Promise<void> {
 					response.end(JSON.stringify({ error: "not found" }));
 					return;
 				}
-				const edges = allEdges();
+				const edges = allEdges().filter(
+					(edge) => !blocks.get(edge.fromId)?.archived && !blocks.get(edge.toId)?.archived,
+				);
 				const neighboring = (edge: Edge, direction: "in" | "out") => ({
 					direction,
 					edge,
@@ -689,7 +698,7 @@ function presentChild(item: Child) {
 	return {
 		...item,
 		childRevision: revisions.get(item.block.id) ?? item.childRevision,
-		hasChildren: (children.get(item.block.id) ?? []).length > 0,
+		hasChildren: (children.get(item.block.id) ?? []).some((child) => !child.block.archived),
 	};
 }
 

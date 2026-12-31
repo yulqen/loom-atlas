@@ -22,6 +22,7 @@ export function BlockEditor({
 	mode,
 	focus,
 	defaultSpace,
+	deleteDetail,
 	onClose,
 	onDone,
 	onLinked,
@@ -30,6 +31,7 @@ export function BlockEditor({
 	mode: EditorMode;
 	focus: Block | undefined;
 	defaultSpace: string;
+	deleteDetail?: string;
 	onClose: () => void;
 	onDone: (block: Block) => void;
 	/** A link of the edited block was added, changed or removed: that is written at once, apart from the block. */
@@ -138,6 +140,7 @@ export function BlockEditor({
 						<div>
 							<strong>{focus?.title || focus?.body.slice(0, 120)}</strong>
 							<p>{t("deleteExplanation")}</p>
+							{deleteDetail ? <p>{deleteDetail}</p> : null}
 						</div>
 					) : (
 						<fieldset disabled={action.pending}>

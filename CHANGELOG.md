@@ -10,6 +10,8 @@
 
 ### Added
 
+- Outline: delete the current root or a bullet without leaving Outline, and undo the archive in place. Descendants and links are preserved.
+
 - Outline: load more `[[` matches from the keyboard or mouse; creation waits until no further search pages remain.
 
 - Outline: **Load more** appends root search results when the Loom service supports pagination.

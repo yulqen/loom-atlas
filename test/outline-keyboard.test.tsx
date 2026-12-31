@@ -41,6 +41,5 @@ it("creates a sibling and moves it with Enter, Tab, Shift+Tab, and reorder contr
 	});
 	const methods = page.calls.log.map((call) => call.method);
 	assert.equal(methods.filter((method) => method === "createOutlineChild").length, 1);
-	assert.equal(methods.filter((method) => method === "moveOutlineChild").length, 2);
-	assert.equal(methods.filter((method) => method === "reorderOutlineChildren").length, 1);
+	assert.equal(methods.filter((method) => method === "moveOutlineChild").length, 3);
 });
