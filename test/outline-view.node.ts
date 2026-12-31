@@ -98,6 +98,15 @@ export async function seedSearchPages(): Promise<void> {
 	blocks.set(other.id, other);
 }
 
+export async function seedInlineSearchPages(): Promise<void> {
+	for (let index = 1; index <= 21; index++) {
+		const item = block(`blk_crescent_${index}`, "thought", `Crescent target ${index}`, "general");
+		blocks.set(item.id, item);
+	}
+	const exact = block("blk_crescent", "entity", "Crescent", "work");
+	blocks.set(exact.id, exact);
+}
+
 export async function failNextContinuation(): Promise<void> {
 	failNextSearchPage = true;
 }

@@ -50,7 +50,7 @@ An **outline view** is a malleable projection over Loom for brainstorming, not a
 - Blocks already have ID, kind, space, title, body, tags, and timestamps; edges have ID, endpoints, relation, optional `position`, and note.
 - V9–V14 Atlas contracts add lazy outline reads (`outlineChildren`), atomic create/move/reorder/remove/split/merge (`createOutlineChild`, `moveOutlineChild`, `reorderOutlineChildren`, `removeOutlineChild`, `splitOutlineChild`, `mergeOutlineChild`), atomic inline association (`associateInlineLink`), and batch target lookup (`blocksByIds`). V13 adds inline mentions on child creation; V14 adds split-suffix mentions and safe merge.
 - Outline UI provides pane-local Focus ↔ Outline switching, root search/hoisting with a Back button in the root header, lazy expansion/pagination, body-first in-place writing (Phase 3A), atomic mid-body splitting (Phase 3B), inline `[[` reference picking (Phase 3C), row-level Associations panel, Link distant block editor, and explicit semantic overlays.
-- Atlas V15 adds **Load more** to Outline’s root search with compatible Loom services (U-005, R-033). Other search surfaces still use the unpaginated read.
+- Atlas V15 supports **Load more** in Outline’s root search (live, R-033) and the inline `[[` picker (implemented locally, R-034). Other search surfaces still use the unpaginated read.
 - SSE transport was probed successfully, but Atlas does not yet consume a live event stream: `README.md`, `docs/transport-spike.md`.
 
 ### Loom core — baseline `6f24a42` → implementation snapshot `be71385` (`user_version = 1`)
@@ -115,7 +115,7 @@ Use stable IDs; never renumber an unknown after creating it.
 - **U-002 — Partially resolved:** Move and `child -child_of→ parent` confirmed (D-005, D-011). The browser fixture now verifies that legacy cycles terminate in a non-expandable back-reference (R-031). Future Reference/Copy actions and multiple-parent policy remain open.
 - **U-003 — Resolved for initial slice:** edge-position storage + atomic Loom-core transactions implemented and live (D-012, D-015–D-018).
 - **U-004 — Implemented and hardened:** stable-ID `[[blk_…|Label]]` parser, current-title resolution, duplicate disambiguation, missing-target create/cancel, hoisting, atomic existing-body association, and in-bullet writing picker complete. The separate Quick capture surface was later removed (D-029). Custom aliases and unresolved-link visual treatment remain deferred.
-- **U-005 — Partially implemented, not deployed:** Outline root search can append 50-result pages (R-033). Inline `[[` pagination, broader search/scale work, and SSE updates with resynchronization after dropped events remain open.
+- **U-005 — Partially implemented:** Outline root search appends 50-result pages and passed Lemon’s live check (R-033). The inline `[[` picker appends 20-result pages (R-034, not yet applied). Broader scale work and SSE updates with resynchronization after dropped events remain open.
 - **U-006 — Partially resolved:** Enter/Tab Move, hoisting, tangent branching, inline/distant association, and body-first writing implemented. Collapse shortcuts, drag reorder, backlinks, and block refs remain unprioritized.
 - **U-007 — Resolved:** parent space inherited at creation (D-014, D-018); new roots default to `general` (D-021).
 - **U-008 — Partially resolved:** non-structural inline links (`mentions` default) and distant associations panel implemented (R-011, R-014); backlinks and rapid association polish remain open.
@@ -230,7 +230,16 @@ Use stable IDs; never renumber an unknown after creating it.
 - **Evidence:** Loom core `internal/api/server.go` opts into `{ blocks, nextOffset? }` only with an explicit `offset`; `internal/graph/service.go` preserves ranking and applies filters before taking a page with one lookahead row. A block ID tie-breaker makes equal timestamps and ranks deterministic. These are offset pages, not snapshots across writes.
 - **Evidence:** Atlas V15 (`contract.ts`, `loom.ts`, `server.ts`) exposes a separate `searchPage` read. Only Outline opts in via `outline-view.tsx`; `link-pickers.tsx` appends pages, retains results for retry, discards late answers after a query/filter change or dismissal, and hides Load more on older Loom servers. `inline-link-picker.tsx` was not changed.
 - **Verification:** Loom `go test ./... -count=1` and `go vet ./...` passed; `internal/api/search_page_test.go` checks filtered paging past 200, legacy response compatibility, invalid offsets, and final-page boundaries. Atlas `npm run check`, 50 unit tests, and all 33 Outline browser tests passed, including the new cases in `test/outline-search-pagination.test.tsx`.
-- **Rollout:** not deployed. Requires updated Loom and Atlas; no migration. Inline picker pagination and SSE remain follow-ups.
+- **Rollout:** after commit and push, the running Loom returned the paged shape and Atlas had no pending plugin changes. Lemon confirmed root pagination worked live. No migration.
+
+### R-034 — U-005 follow-up: inline `[[` picker pagination
+
+- **Main LLM decision:** external research **not needed**. The root search’s V15 read already supports the needed paging; the local picker and editor tests can verify keyboard, draft, and creation behavior.
+- **Targeted question:** Can a writer reach later targets without losing the caret or offering to create an apparent missing target before checking subsequent pages?
+- **Evidence:** `outline-view.tsx` reuses `searchPage` in 20-result pages. It appends and deduplicates by ID without reordering existing options, preserves matches on a failed continuation, and ignores late replies after a query change or dismissal. `inline-link-picker.tsx` provides a keyboard-reachable **Load more**; activating it returns focus to the bullet and a successful append selects the first new option. No body or graph write occurs until the writer picks or explicitly creates a target.
+- **Creation guard:** only offer creation once no further pages are available and no loaded title exactly matches (ignoring case and outer whitespace). This is a UI safeguard, not a global uniqueness constraint. Older Loom services still return an unpaginated first page.
+- **Verification:** `npm run check`, 50 Atlas unit tests, and all 13 inline-writing, inline-pagination, and navigation browser tests passed. `test/outline-inline-pagination.test.tsx` exercises keyboard loading and insertion, the later exact-title match, retry, creation after only partial matches, and a late page after changing the query.
+- **Rollout:** Atlas-only follow-up; no Loom changes or restart needed if root pagination is already live. Not yet applied.
 
 ## Proposed work
 
@@ -252,8 +261,8 @@ Use stable IDs; never renumber an unknown after creating it.
 
 - [x] D-013 inline parser, current-title rendering, rename/duplicate/missing-target hardening, quick capture, atomic association, and row-level Associations panel (R-011–R-014).
 - [ ] Define and implement custom aliases if Lemon later wants them.
-- [x] Add **Load more** to Outline root search beyond the old 200-result total cap (U-005, R-033; not deployed).
-- [ ] Follow up on inline `[[` pagination; broader search and arbitrary-depth traversal remain separate (U-005).
+- [x] Add **Load more** to Outline root search beyond the old 200-result total cap (U-005, R-033; live).
+- [x] Add **Load more** to the inline `[[` picker (U-005, R-034; not yet applied). Broader search and arbitrary-depth traversal remain separate.
 - [ ] Improve rapid association, backlinks, collapse, keyboard commands, and semantic-label presentation according to Lemon's observed workflow.
 - [x] **U-013:** Implement the root-level read-only Related disclosure with hoisting and context-sensitive defaults (D-028, R-027), and restore the previous position and disclosure on Back (R-031).
 - [ ] Add SSE consumption with resynchronization after dropped events if live updates become important (U-005).

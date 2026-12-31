@@ -23,7 +23,7 @@ import {
 	type OutlineEdgeSummary,
 } from "./contract.ts";
 import type { FocusMode } from "./focus-route.ts";
-import { InlineLinkPicker, rankInlineTargets } from "./inline-link-picker.tsx";
+import { canCreateInlineTarget, InlineLinkPicker, rankInlineTargets } from "./inline-link-picker.tsx";
 import { inlineLinkDraftAt, inlineLinkTargets, parseInlineLinks, stringifyInlineLink } from "./inline-links.ts";
 import { InlineText } from "./inline-text.tsx";
 import { BlockPicker, useRelations } from "./link-pickers.tsx";
@@ -130,6 +130,9 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 		edgeId: string;
 		start: number;
 		query: string;
+		session: symbol;
+		offset: number;
+		nextOffset?: number;
 		results: Block[];
 		selected: number;
 		loading: boolean;
@@ -153,7 +156,6 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 	const [editing, setEditing] = useState<Block>();
 	const [notice, setNotice] = useState<string>();
 	const [resolvedTitles, setResolvedTitles] = useState<ReadonlyMap<string, string>>(new Map());
-	const linkSearch = useRef(0);
 	const dismissedPicker = useRef<{ edgeId: string; start: number; query: string } | undefined>(undefined);
 
 	const loadParent = useEffectEvent(async (parentId: string, append = false, cursor?: Cursor) => {
@@ -314,34 +316,56 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 	}, [pendingMove, writing.dirty, writing.failed, action.pending]);
 
 	const pickerEdgeId = linkPicker?.edgeId;
-	const pickerStart = linkPicker?.start;
 	const pickerQuery = linkPicker?.query;
-	const searchInlineLinks = useEffectEvent(async (edgeId: string, start: number, query: string, sequence: number) => {
+	const pickerSession = linkPicker?.session;
+	const pickerOffset = linkPicker?.offset;
+	const pickerLoading = linkPicker?.loading;
+	const inlineSearch = useEffectEvent(async (query: string, offset: number) => {
 		if (!read) return;
-		const result = await lookup.overlap((ctx) =>
-			read.search({ ...(query.trim() ? { query: query.trim() } : {}), limit: 20 }, ctx),
-		);
-		if (sequence !== linkSearch.current) return;
-		setLinkPicker((current) => {
-			if (!current || current.edgeId !== edgeId || current.start !== start || current.query !== query)
-				return current;
-			return result.kind === "done"
-				? {
-						...current,
-						results: rankInlineTargets(result.value, query),
-						selected: Math.min(current.selected, Math.max(0, result.value.length - 1)),
-						loading: false,
-						error: undefined,
-					}
-				: { ...current, results: [], loading: false, error: result.error };
+		const args = { ...(query.trim() ? { query: query.trim() } : {}), limit: 20 };
+		return lookup.overlap(async (ctx) => {
+			if (read.searchPage) return read.searchPage({ ...args, offset }, ctx);
+			return { blocks: await read.search(args, ctx), nextOffset: undefined };
 		});
 	});
 	useEffect(() => {
-		if (pickerEdgeId === undefined || pickerStart === undefined || pickerQuery === undefined || !read) return;
-		const sequence = ++linkSearch.current;
-		const timer = setTimeout(() => void searchInlineLinks(pickerEdgeId, pickerStart, pickerQuery, sequence), 120);
-		return () => clearTimeout(timer);
-	}, [pickerEdgeId, pickerStart, pickerQuery, read]);
+		if (
+			pickerSession === undefined ||
+			pickerQuery === undefined ||
+			pickerOffset === undefined ||
+			!pickerLoading ||
+			!read
+		)
+			return;
+		let active = true;
+		const load = async () => {
+			const result = await inlineSearch(pickerQuery, pickerOffset);
+			if (!active || !result) return;
+			setLinkPicker((current) => {
+				if (current?.session !== pickerSession || current.offset !== pickerOffset) return current;
+				if (result.kind === "failed") return { ...current, loading: false, error: result.error };
+				const seen = new Set(current.results.map((block) => block.id));
+				const added = rankInlineTargets(result.value.blocks, pickerQuery).filter((block) => {
+					if (seen.has(block.id)) return false;
+					seen.add(block.id);
+					return true;
+				});
+				return {
+					...current,
+					results: [...current.results, ...added],
+					selected: added.length > 0 ? current.results.length : current.selected,
+					nextOffset: result.value.nextOffset,
+					loading: false,
+					error: undefined,
+				};
+			});
+		};
+		const timer = setTimeout(() => void load(), pickerOffset === 0 ? 120 : 0);
+		return () => {
+			active = false;
+			clearTimeout(timer);
+		};
+	}, [pickerQuery, pickerSession, pickerOffset, pickerLoading, read]);
 
 	useEffect(() => {
 		if (pickerEdgeId !== undefined && writing.active !== pickerEdgeId) setLinkPicker(undefined);
@@ -633,12 +657,25 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 						edgeId,
 						start: draft.start,
 						query: draft.query,
+						session: Symbol(),
+						offset: 0,
 						results: [],
 						selected: 0,
 						loading: true,
 						createKind: current?.edgeId === edgeId ? current.createKind : "thought",
 					},
 		);
+	};
+
+	const loadMoreInlineLinks = () => {
+		if (!linkPicker || linkPicker.loading || linkPicker.nextOffset === undefined) return;
+		const source = linkPicker;
+		setLinkPicker((current) =>
+			current?.session === source.session && !current.loading && current.nextOffset !== undefined
+				? { ...current, offset: current.nextOffset, loading: true, error: undefined }
+				: current,
+		);
+		writing.focus(source.edgeId, source.start + 2 + source.query.length);
 	};
 
 	const closeLinkPicker = (returnFocus = false) => {
@@ -670,7 +707,7 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 	};
 
 	const createInlineTarget = async () => {
-		if (!edit || !machine || !linkPicker || inlineCreate.pending) return;
+		if (!edit || !machine || !linkPicker || inlineCreate.pending || !canCreateInlineTarget(linkPicker)) return;
 		const title = linkPicker.query.trim();
 		if (!title) return;
 		const source = linkPicker;
@@ -769,15 +806,9 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 				return;
 			}
 			if (event.key === "Tab") {
-				const canTabToCreate =
-					!linkPicker.loading &&
-					!linkPicker.error &&
-					linkPicker.query.trim() !== "" &&
-					(linkPicker.results.length === 0 ||
-						!linkPicker.results.some(
-							(block) => block.title.trim().toLocaleLowerCase() === linkPicker.query.trim().toLocaleLowerCase(),
-						));
-				if (!canTabToCreate) event.preventDefault();
+				const canTabToControl =
+					linkPicker.nextOffset !== undefined || (!!edit && !!machine && canCreateInlineTarget(linkPicker));
+				if (event.shiftKey || !canTabToControl) event.preventDefault();
 				return;
 			}
 		}
@@ -1162,6 +1193,7 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 													results={linkPicker.results}
 													selected={linkPicker.selected}
 													loading={linkPicker.loading}
+													nextOffset={linkPicker.nextOffset}
 													error={linkPicker.error}
 													emptyText={t("noInlineTargets")}
 													canCreate={!!edit && !!machine}
@@ -1169,6 +1201,7 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 													creating={inlineCreate.pending}
 													createError={linkPicker.createError}
 													onPick={(target) => pickInlineLink(target)}
+													onLoadMore={loadMoreInlineLinks}
 													onCreateKindChange={(kind) =>
 														setLinkPicker((current) =>
 															current ? { ...current, createKind: kind } : current,

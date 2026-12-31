@@ -20,12 +20,36 @@ export function rankInlineTargets(blocks: readonly Block[], query: string): Bloc
 		.map(({ block }) => block);
 }
 
+export function canCreateInlineTarget({
+	query,
+	results,
+	loading,
+	error,
+	nextOffset,
+}: {
+	query: string;
+	results: readonly Block[];
+	loading: boolean;
+	error?: string;
+	nextOffset?: number;
+}): boolean {
+	const needle = query.trim().toLocaleLowerCase();
+	return (
+		!loading &&
+		!error &&
+		nextOffset === undefined &&
+		needle !== "" &&
+		!results.some((block) => block.title.trim().toLocaleLowerCase() === needle)
+	);
+}
+
 export function InlineLinkPicker({
 	id,
 	query,
 	results,
 	selected,
 	loading,
+	nextOffset,
 	error,
 	emptyText,
 	canCreate,
@@ -33,6 +57,7 @@ export function InlineLinkPicker({
 	creating,
 	createError,
 	onPick,
+	onLoadMore,
 	onCreateKindChange,
 	onCreateTarget,
 	onClose,
@@ -43,6 +68,7 @@ export function InlineLinkPicker({
 	results: readonly InlinePickerResult[];
 	selected: number;
 	loading: boolean;
+	nextOffset?: number;
 	error?: string;
 	emptyText: string;
 	canCreate: boolean;
@@ -50,6 +76,7 @@ export function InlineLinkPicker({
 	creating: boolean;
 	createError?: string;
 	onPick: (block: Block) => void;
+	onLoadMore: () => void;
 	onCreateKindChange: (kind: string) => void;
 	onCreateTarget: () => void;
 	onClose: () => void;
@@ -59,9 +86,7 @@ export function InlineLinkPicker({
 	const listboxRef = useRef<HTMLDivElement>(null);
 	const [showCreate, setShowCreate] = useState(false);
 	const trimmed = query.trim();
-	const exactMatch =
-		trimmed !== "" && results.some((block) => block.title.trim().toLocaleLowerCase() === trimmed.toLocaleLowerCase());
-	const canOfferCreate = canCreate && !loading && !error && trimmed !== "";
+	const canOfferCreate = canCreate && canCreateInlineTarget({ query, results, loading, error, nextOffset });
 	const createVisible = canOfferCreate && (results.length === 0 || showCreate);
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: reset create toggle whenever the search query changes.
@@ -98,14 +123,19 @@ export function InlineLinkPicker({
 					×
 				</button>
 			</div>
-			{error ? <p className={styles.meta}>{error}</p> : null}
+			{error ? (
+				<p className={styles.inlinePickerError} role="alert">
+					{error}
+				</p>
+			) : null}
 			{!error && results.length === 0 ? <p className={styles.meta}>{loading ? t("searching") : emptyText}</p> : null}
-			<div ref={listboxRef} id={id} role="listbox" aria-label={t("inlineLinkTargets")}>
+			<div ref={listboxRef} id={id} role="listbox" tabIndex={-1} aria-label={t("inlineLinkTargets")}>
 				{results.map((block, index) => (
 					<button
 						type="button"
 						id={`${id}-opt-${index}`}
 						role="option"
+						tabIndex={-1}
 						aria-selected={selected === index}
 						key={block.id}
 						onMouseDown={(event) => event.preventDefault()}
@@ -118,7 +148,20 @@ export function InlineLinkPicker({
 					</button>
 				))}
 			</div>
-			{canOfferCreate && results.length > 0 && !exactMatch && !showCreate ? (
+			{nextOffset !== undefined ? (
+				<button
+					type="button"
+					className={styles.inlinePickerCreateToggle}
+					aria-disabled={loading}
+					onBlur={onBlurContainer}
+					onKeyDown={handleControlKeyDown}
+					onMouseDown={(event) => event.preventDefault()}
+					onClick={onLoadMore}
+				>
+					{loading ? t("searching") : t("loadMore")}
+				</button>
+			) : null}
+			{canOfferCreate && results.length > 0 && !showCreate ? (
 				<button
 					type="button"
 					className={styles.inlinePickerCreateToggle}

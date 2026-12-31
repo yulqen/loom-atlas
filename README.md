@@ -125,10 +125,13 @@ ephemeral port and set it themselves, so the suite runs beside a real Loom.
 
 ## Search limits
 
-Outline's root block search can **Load more** in 50-result pages on Loom services that support pagination.
+On Loom services that support pagination, Outline can **Load more** in 50-result pages in root search and
+20-result pages in the inline `[[` picker.
 Atlas V15 opts in with `GET /api/blocks?limit=50&offset=0`: Loom returns `{ blocks, nextOffset? }` and omits
 `nextOffset` on the final page. The API bounds offsets to 0–1,000,000. A request without `offset` still returns a
 plain array capped at 200; older Loom services also return the first page as a plain array, so Atlas doesn't show
 **Load more** on those services.
 Filters apply before paging, and space includes descendant spaces. Pages aren't a snapshot: edits between reads can
-move blocks, so restart a search for fresh results. The inline `[[` picker and other search surfaces remain unpaginated.
+move blocks, so restart a search for fresh results. The inline picker returns focus to the bullet after **Load more**
+and offers creation only after the returned pages are exhausted and no exact title match was found. Other search
+surfaces remain unpaginated.

@@ -10,6 +10,8 @@
 
 ### Added
 
+- Outline: load more `[[` matches from the keyboard or mouse; creation waits until no further search pages remain.
+
 - Outline: **Load more** appends root search results when the Loom service supports pagination.
 
 - Outline: HTTP and HTTPS URLs in root and bullet text open in a new browser tab without changing Loom link navigation.
