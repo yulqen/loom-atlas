@@ -9,8 +9,9 @@ export async function openOutline(page: ComponentPage): Promise<AtlasId> {
 	assert.ok(machine, "This device is seeded");
 	const atlas = await page.make(AtlasKind, { name: "amp", input: { machine } });
 	page.show(atlas, AtlasOutlineView);
-	await page.user.type(await page.screen.findByRole("textbox", { name: "Root block ID" }), "blk_one");
-	await page.user.click(await page.screen.findByRole("button", { name: "Open outline" }));
+	const search = await page.screen.findByRole("searchbox", { name: "Search for a block…" });
+	await page.user.type(search, "One");
+	await page.user.click(await page.screen.findByRole("button", { name: /^One thought/ }));
 	await page.screen.findByRole("heading", { name: "One" });
 	return atlas;
 }

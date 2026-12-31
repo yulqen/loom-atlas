@@ -97,10 +97,12 @@ export function BlockPicker({
 	held,
 	exclude,
 	onPick,
+	searchLabel,
 }: {
 	held: Held;
 	exclude: readonly string[];
 	onPick: (block: Block) => void;
+	searchLabel?: string;
 }) {
 	const { t } = useMessages(messages);
 	const [query, setQuery] = useState("");
@@ -135,8 +137,8 @@ export function BlockPicker({
 				<input
 					type="search"
 					maxLength={200}
-					aria-label={t("connectSearch")}
-					placeholder={t("connectSearch")}
+					aria-label={searchLabel ?? t("connectSearch")}
+					placeholder={searchLabel ?? t("connectSearch")}
 					value={query}
 					onFocus={() => setOpen(true)}
 					onKeyDown={(event) => {

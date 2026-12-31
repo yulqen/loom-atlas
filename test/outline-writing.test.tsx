@@ -90,7 +90,7 @@ it("adds an untitled child, retries a rejected create once and keeps the new blo
 	const page = await componentPage({ as: "editor" });
 	await openOutline(page);
 	page.calls.refuse(AtlasKind, "createOutlineChild", new Error("Offline"));
-	await page.user.click(page.screen.getByRole("button", { name: "Add child" }));
+	await page.user.click(page.screen.getByRole("button", { name: "Write a bullet…" }));
 	await page.user.keyboard("New thought");
 	const retry = await page.screen.findByRole("button", { name: "Retry save" });
 	assert.equal(editor().value, "New thought");

@@ -7,7 +7,7 @@ import { ensureLoom } from "./outline-view.node.ts";
 beforeEach(ensureLoom);
 afterEach(closePage);
 
-it("loads children lazily, reveals overlays, and hoists with breadcrumbs", async () => {
+it("loads children lazily, reveals overlays, and returns to the prior root with Back", async () => {
 	const page = await componentPage({ as: "editor" });
 	await openOutline(page);
 	await page.screen.findByText("Two");

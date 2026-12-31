@@ -80,6 +80,16 @@ export async function resetLoom(): Promise<void> {
 	];
 }
 
+export async function seedRootConnections(): Promise<void> {
+	const question = blocks.get("blk_three")!;
+	question.title = "";
+	question.body = "An untitled related block. ".repeat(30).trim();
+	associations.push(
+		{ id: "edg_root_mentions", fromId: "blk_one", toId: "blk_pumpkins", rel: "mentions", note: "" },
+		{ id: "edg_root_inspires", fromId: "blk_pumpkins", toId: "blk_one", rel: "inspires", note: "" },
+	);
+}
+
 export async function ensureLoom(): Promise<void> {
 	if (loom === undefined) await startLoom();
 	else await resetLoom();

@@ -3,7 +3,16 @@
 import { Button, Text } from "@earendil-works/elanor-react";
 import type { Static } from "@earendil-works/pi-roam/v1";
 import { ErrorLine, NotAvailable, type ThingViewProps, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
-import { type FocusEvent, type KeyboardEvent, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import {
+	type FocusEvent,
+	type KeyboardEvent,
+	useEffect,
+	useEffectEvent,
+	useId,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { type Block, BlockEditor, type Held } from "./block-editor.tsx";
 import {
 	type AtlasKind,
@@ -87,12 +96,11 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 	const inlineCreate = useAction(held);
 	const { t } = useMessages(messages);
 	const rootId = route.value.blockId;
-	const [rootInput, setRootInput] = useState(rootId ?? "");
 	const [pages, setPages] = useState<Record<string, Page>>({});
 	const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
 	const [loading, setLoading] = useState<ReadonlySet<string>>(new Set());
 	const [selectedEdgeId, setSelectedEdgeId] = useState<string>();
-	const [breadcrumbs, setBreadcrumbs] = useState<{ id: string; title: string }[]>([]);
+	const [rootHistory, setRootHistory] = useState<string[]>([]);
 	const [linkPicker, setLinkPicker] = useState<{
 		edgeId: string;
 		start: number;
@@ -112,13 +120,9 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 	const [overlayRow, setOverlayRow] = useState<Row>();
 	const [associationRow, setAssociationRow] = useState<Row>();
 	const [associationsEdgeId, setAssociationsEdgeId] = useState<string>();
+	const [relatedVersion, setRelatedVersion] = useState(0);
 	const [editing, setEditing] = useState<Block>();
 	const [notice, setNotice] = useState<string>();
-	const [quickText, setQuickText] = useState("");
-	const [quickPicker, setQuickPicker] = useState(false);
-	const [quickQuery, setQuickQuery] = useState("");
-	const [quickResults, setQuickResults] = useState<Block[]>();
-	const [quickKind, setQuickKind] = useState<string>("thought");
 	const [resolvedTitles, setResolvedTitles] = useState<ReadonlyMap<string, string>>(new Map());
 	const linkSearch = useRef(0);
 	const dismissedPicker = useRef<{ edgeId: string; start: number; query: string } | undefined>(undefined);
@@ -158,7 +162,6 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 	});
 
 	useEffect(() => {
-		setRootInput(rootId ?? "");
 		setPages({});
 		setSelectedEdgeId(undefined);
 		setToolsEdge(undefined);
@@ -172,6 +175,7 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 	}, [rootId]);
 
 	const refresh = useEffectEvent(async () => {
+		setRelatedVersion((version) => version + 1);
 		const ids = new Set([...(rootId ? [rootId] : []), ...Object.keys(pages)]);
 		await Promise.all([...ids].map((id) => loadParent(id)));
 	});
@@ -275,22 +279,21 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 	const openRoot = (id: string, push: boolean) => {
 		if (writing.dirty) return;
 		const cleaned = id.trim();
-		if (!cleaned) return;
+		if (!cleaned || cleaned === rootId) return;
 		if (push && rootId) {
-			const title = rootPage ? blockTitle(rootPage.parent, t("untitled")) : rootId;
-			setBreadcrumbs((current) => [...current, { id: rootId, title }]);
+			setRootHistory((current) => [...current, rootId]);
 		} else {
-			setBreadcrumbs([]);
+			setRootHistory([]);
 		}
 		route.go({ blockId: cleaned });
 	};
 
 	const back = () => {
 		if (writing.dirty) return;
-		const previous = breadcrumbs[breadcrumbs.length - 1];
+		const previous = rootHistory.at(-1);
 		if (!previous) return;
-		setBreadcrumbs((current) => current.slice(0, -1));
-		route.go({ blockId: previous.id });
+		setRootHistory((current) => current.slice(0, -1));
+		route.go({ blockId: previous });
 	};
 
 	const toggle = (row: Row) => {
@@ -519,63 +522,6 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 			setNotice(t("overlayRemoved"));
 			await refresh();
 		}
-	};
-
-	const searchQuickLinks = async () => {
-		if (!read || action.pending) return;
-		const result = await action.overlap((ctx) => read.search({ query: quickQuery.trim(), limit: 20 }, ctx));
-		if (result.kind === "done") setQuickResults(result.value);
-	};
-
-	const pickQuickLink = (block: Block) => {
-		const link = stringifyInlineLink(block.id, blockTitle(block, t("untitled")));
-		setQuickText((current) => `${current.slice(0, -2)}${link} `);
-		setQuickPicker(false);
-		setQuickResults(undefined);
-		setQuickQuery("");
-	};
-
-	const createQuickTarget = async () => {
-		if (!edit || !machine || action.pending || !quickQuery.trim()) return;
-		const result = await action.run((ctx) =>
-			edit.createBlock(
-				{
-					machine,
-					kind: quickKind as (typeof BLOCK_KINDS)[number],
-					title: quickQuery.trim(),
-					body: "",
-					tags: [],
-					space: "general",
-					links: [],
-				},
-				ctx,
-			),
-		);
-		if (result.kind === "done") pickQuickLink(result.value);
-	};
-
-	const submitQuickCapture = async () => {
-		if (!edit || !machine || action.pending || writing.dirty || !quickText.trim()) return;
-		const targets = inlineLinkTargets(quickText);
-		const result = await action.run((ctx) =>
-			edit.createBlock(
-				{
-					machine,
-					kind: "thought",
-					title: "",
-					body: quickText,
-					tags: [],
-					space: "general",
-					links: targets.map((toId) => ({ toId, rel: "mentions" })),
-				},
-				ctx,
-			),
-		);
-		if (result.kind !== "done") return;
-		setQuickText("");
-		setQuickPicker(false);
-		setNotice(t("quickCreated"));
-		route.go({ blockId: result.value.id });
 	};
 
 	const updateLinkPicker = (edgeId: string, body: string, caret: number, fromEdit = false) => {
@@ -946,135 +892,20 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 			}}
 		>
 			<header className={styles.header}>
-				<div>
-					<h1 className={styles.title}>{t("outline")}</h1>
-					<p className={styles.intro}>{t("outlineIntro")}</p>
-				</div>
-				<div className={styles.viewSwitcher}>
-					<button className={styles.viewLink} type="button" onClick={onSwitch}>
-						{t("focus")}
-					</button>
-					{breadcrumbs.length > 0 ? (
-						<Button hierarchy="tertiary" onClick={back}>
-							{t("back")}
-						</Button>
-					) : null}
-				</div>
+				<h1 className={styles.title}>{t("outline")}</h1>
+				<button className={styles.viewLink} type="button" onClick={onSwitch}>
+					{t("focus")}
+				</button>
 			</header>
 
-			<section className={styles.toolbar} aria-label={t("findRoot")}>
-				<form
-					className={styles.searchRow}
-					onSubmit={(event) => {
-						event.preventDefault();
-						openRoot(rootInput, false);
-					}}
-				>
-					<label className={styles.searchField}>
-						<span>{t("rootBlockId")}</span>
-						<input value={rootInput} onChange={(event) => setRootInput(event.target.value)} placeholder="blk_…" />
-					</label>
-					<Button type="submit">{t("openOutline")}</Button>
-				</form>
-				<BlockPicker held={held} exclude={[]} onPick={(block) => openRoot(block.id, false)} />
+			<section className={styles.rootSearch} aria-label={t("findRoot")}>
+				<BlockPicker
+					held={held}
+					exclude={[]}
+					searchLabel={t("outlineSearch")}
+					onPick={(block) => openRoot(block.id, false)}
+				/>
 			</section>
-
-			<form
-				className={`${styles.creator} ${styles.quickCapture}`}
-				onSubmit={(event) => {
-					event.preventDefault();
-					void submitQuickCapture();
-				}}
-			>
-				<label>
-					<span>{t("quickCapture")}</span>
-					<textarea
-						value={quickText}
-						onChange={(event) => {
-							const value = event.target.value;
-							setQuickText(value);
-							setQuickPicker(value.endsWith("[["));
-						}}
-						placeholder={t("quickPlaceholder")}
-					/>
-				</label>
-				<p className={styles.meta}>{t("quickHelp")}</p>
-				{quickPicker ? (
-					<div className={styles.quickPicker} data-quick-picker>
-						<div className={styles.searchRow}>
-							<label className={styles.searchField}>
-								<span>{t("quickLinkSearch")}</span>
-								<input
-									type="search"
-									value={quickQuery}
-									onChange={(event) => setQuickQuery(event.target.value)}
-									onKeyDown={(event) => {
-										if (event.key === "Enter") {
-											event.preventDefault();
-											void searchQuickLinks();
-										}
-									}}
-								/>
-							</label>
-							<Button type="button" pending={action.pending} onClick={() => void searchQuickLinks()}>
-								{t("searchButton")}
-							</Button>
-						</div>
-						{quickResults?.map((block) => (
-							<button type="button" key={block.id} onClick={() => pickQuickLink(block)}>
-								{blockTitle(block, t("untitled"))} {block.kind} · {block.space}
-							</button>
-						))}
-						{quickResults?.length === 0 && quickQuery.trim() ? (
-							<div className={styles.quickCreate}>
-								<p className={styles.meta}>{t("noTargetFound")}</p>
-								<label>
-									<span>{t("newTargetKind")}</span>
-									<select
-										aria-label={t("newTargetKind")}
-										value={quickKind}
-										onChange={(event) => setQuickKind(event.target.value)}
-									>
-										{BLOCK_KINDS.map((kind) => (
-											<option key={kind}>{kind}</option>
-										))}
-									</select>
-								</label>
-								<Button pending={action.pending} onClick={() => void createQuickTarget()}>
-									{t("createTarget")}
-								</Button>
-								<Button
-									hierarchy="tertiary"
-									onClick={() => {
-										setQuickPicker(false);
-										setQuickResults(undefined);
-									}}
-								>
-									{t("cancel")}
-								</Button>
-							</div>
-						) : null}
-					</div>
-				) : null}
-				<footer>
-					<Button
-						type="submit"
-						disabled={!edit || !machine || action.pending || !quickText.trim()}
-						pending={action.pending}
-					>
-						{t("createRootGeneral")}
-					</Button>
-				</footer>
-			</form>
-
-			{breadcrumbs.length > 0 ? (
-				<nav className={styles.breadcrumbs} aria-label={t("back")}>
-					{breadcrumbs.map((crumb) => (
-						<span key={crumb.id}>{crumb.title}</span>
-					))}
-					<span>{rootPage ? blockTitle(rootPage.parent, t("untitled")) : rootId}</span>
-				</nav>
-			) : null}
 
 			{rootId && rootPage ? (
 				<>
@@ -1082,15 +913,17 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 						<div>
 							{rootPage.parent.title.trim() ? <h2>{rootPage.parent.title}</h2> : null}
 							<p className={styles.meta}>
-								{rootPage.parent.kind} · {rootPage.parent.space} · {t("revision")} {rootPage.parentRevision}
+								{rootPage.parent.kind} · {rootPage.parent.space}
 							</p>
 						</div>
 						<div className={styles.rowActions}>
+							{rootHistory.length > 0 ? (
+								<Button hierarchy="tertiary" onClick={back}>
+									{t("back")}
+								</Button>
+							) : null}
 							<Button disabled={!edit || action.pending} onClick={() => setEditing(rootPage.parent)}>
 								{t("editShort")}
-							</Button>
-							<Button disabled={!edit || action.pending} onClick={() => startChild(rootId)}>
-								{t("addChild")}
 							</Button>
 						</div>
 					</section>
@@ -1115,12 +948,6 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 					</Button>
 				</div>
 			) : null}
-			<div className={styles.hints}>
-				<p className={styles.keyboardHelp}>{t("keyboardHelp")}</p>
-				<output className={styles.meta}>
-					{writing.dirty && !writing.failed ? (waitingForWrite ? t("waitForWrite") : t("savingBody")) : null}
-				</output>
-			</div>
 			<ErrorLine text={action.error} />
 			{notice ? <Text>{notice}</Text> : null}
 
@@ -1410,10 +1237,31 @@ function Outline({ held, onSwitch, route }: ScreenProps) {
 						);
 					})}
 				</div>
-			) : (
-				<p className={styles.empty}>{t("findBlock")}</p>
-			)}
+			) : null}
+			{rootId && rootPage && edit && machine ? (
+				<button
+					type="button"
+					className={styles.writeBullet}
+					data-writing-control
+					onClick={() => startChild(rootId)}
+				>
+					<span aria-hidden="true">+</span> {t("writeBullet")}
+				</button>
+			) : null}
+			{writing.dirty && !writing.failed ? (
+				<output className={styles.meta}>{waitingForWrite ? t("waitForWrite") : t("savingBody")}</output>
+			) : null}
 			{rootId && loading.has(rootId) ? <Text>{t("loadingNeighborhood")}</Text> : null}
+			{rootId && rootPage ? (
+				<RelatedBlocks
+					key={rootId}
+					held={held}
+					blockId={rootId}
+					hasChildren={rootPage.children.length > 0}
+					version={relatedVersion}
+					onOpen={(id) => openRoot(id, true)}
+				/>
+			) : null}
 
 			{editing ? (
 				<BlockEditor
@@ -1607,7 +1455,7 @@ function AssociationEditor({
 				</button>
 			))}
 			{targetResults?.length === 0 && targetQuery.trim() ? (
-				<div className={styles.quickCreate}>
+				<div className={styles.missingTarget}>
 					<p className={styles.meta}>{t("noTargetFound")}</p>
 					<label>
 						<span>{t("newTargetKind")}</span>
@@ -1674,6 +1522,99 @@ function AssociationEditor({
 	);
 }
 
+type Neighborhood = Static<typeof NeighborhoodResult>;
+
+function semanticConnections(neighborhood: Neighborhood) {
+	return [
+		...neighborhood.incoming.map((entry) => ({ ...entry, direction: "in" as const })),
+		...neighborhood.outgoing.map((entry) => ({ ...entry, direction: "out" as const })),
+	].filter((entry) => entry.edge.rel !== "child_of");
+}
+
+function RelatedBlocks({
+	held,
+	blockId,
+	hasChildren,
+	version,
+	onOpen,
+}: {
+	held: Held;
+	blockId: string;
+	hasChildren: boolean;
+	version: number;
+	onOpen: (blockId: string) => void;
+}) {
+	const read = held.can.read;
+	const inspector = useAction(held);
+	const { t } = useMessages(messages);
+	const listId = useId();
+	const [neighborhood, setNeighborhood] = useState<Neighborhood>();
+	const [expanded, setExpanded] = useState<boolean>();
+	const load = useEffectEvent(() => read && inspector.overlap((ctx) => read.neighborhood({ blockId, depth: 1 }, ctx)));
+	// biome-ignore lint/correctness/useExhaustiveDependencies: Reload after an explicit outline refresh.
+	useEffect(() => {
+		let current = true;
+		void load()?.then((result) => {
+			if (current && result.kind === "done") setNeighborhood(result.value);
+		});
+		return () => {
+			current = false;
+		};
+	}, [version]);
+
+	const neighbors = new Map<string, ReturnType<typeof semanticConnections>>();
+	if (neighborhood) {
+		for (const entry of semanticConnections(neighborhood)) {
+			if (entry.block.id === blockId) continue;
+			const connections = neighbors.get(entry.block.id);
+			if (connections) connections.push(entry);
+			else neighbors.set(entry.block.id, [entry]);
+		}
+	}
+	if (!neighbors.size && !inspector.error) return null;
+	const open = expanded ?? !hasChildren;
+	return (
+		<section className={styles.associationPanel} aria-label={t("relatedBlocks")}>
+			{neighbors.size > 0 ? (
+				<>
+					<button
+						type="button"
+						className={styles.relatedToggle}
+						aria-expanded={open}
+						aria-controls={listId}
+						onClick={() => setExpanded(!open)}
+					>
+						<span aria-hidden="true">{open ? "▾" : "▸"}</span> {t("relatedCount", neighbors.size)}
+					</button>
+					<ul id={listId} className={styles.relatedList} hidden={!open}>
+						{[...neighbors].map(([id, entries]) => (
+							<li key={id}>
+								<div className={styles.relatedRow}>
+									<button
+										type="button"
+										className={`${styles.inlineLink} ${styles.relatedLink}`}
+										onClick={() => onOpen(id)}
+									>
+										{blockTitle(entries[0]!.block, t("untitled"))}
+									</button>
+									<span className={styles.relationBadges}>
+										{entries.map(({ edge, direction }) => (
+											<span key={edge.id} className={styles.relationBadge}>
+												{direction === "in" ? t("incoming") : t("outgoing")} · {edge.rel}
+											</span>
+										))}
+									</span>
+								</div>
+							</li>
+						))}
+					</ul>
+				</>
+			) : null}
+			<ErrorLine text={inspector.error} />
+		</section>
+	);
+}
+
 function AssociationsPanel({
 	held,
 	block,
@@ -1700,12 +1641,7 @@ function AssociationsPanel({
 		setNeighborhood(undefined);
 		void load(block.id);
 	}, [block.id]);
-	const entries = neighborhood
-		? [
-				...neighborhood.incoming.map((entry) => ({ ...entry, direction: "in" as const })),
-				...neighborhood.outgoing.map((entry) => ({ ...entry, direction: "out" as const })),
-			].filter((entry) => entry.edge.rel !== "child_of")
-		: [];
+	const entries = neighborhood ? semanticConnections(neighborhood) : [];
 	const remove = async (edge: Static<typeof OutlineEdgeSummary>) => {
 		if (!edit || !machine || inspector.pending) return;
 		const result = await inspector.run((ctx) =>

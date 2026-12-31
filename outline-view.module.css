@@ -16,10 +16,8 @@
 .rowMain,
 .rowActions,
 .searchRow,
-.breadcrumbs,
 .overlays,
-.overlayEditor,
-.creator footer {
+.overlayEditor {
 	display: flex;
 	align-items: center;
 	gap: var(--semantic-dimension-space-gap-small);
@@ -39,8 +37,6 @@
 	letter-spacing: -0.03em;
 }
 
-.intro,
-.keyboardHelp,
 .meta,
 .body,
 .empty {
@@ -49,18 +45,19 @@
 	line-height: 1.45;
 }
 
-.intro,
-.keyboardHelp {
-	max-inline-size: 75ch;
-	margin: 0.35rem 0 0;
-}
-
-.toolbar,
-.creator,
+.rootSearch,
 .overlayEditor {
 	display: flex;
 	flex-direction: column;
 	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.rootSearch input[type="search"] {
+	inline-size: min(100%, 24rem);
+	min-inline-size: 0;
+}
+
+.overlayEditor {
 	padding: var(--semantic-dimension-space-padding-medium);
 	border: 1px solid var(--semantic-color-border-secondary);
 	border-radius: var(--semantic-dimension-radius-medium);
@@ -71,7 +68,6 @@
 }
 
 .searchField,
-.creator label,
 .overlayEditor label {
 	display: flex;
 	flex: 1;
@@ -82,12 +78,10 @@
 }
 
 .searchField input,
-.creator input,
-.creator textarea,
-.creator select,
-.overlayEditor select {
+.overlayEditor select,
+.rootSearch input[type="search"],
+.rootSearch select {
 	box-sizing: border-box;
-	inline-size: 100%;
 	padding: 0.5rem;
 	border: 1px solid var(--semantic-color-border-secondary);
 	border-radius: var(--semantic-dimension-radius-small);
@@ -96,19 +90,9 @@
 	font: inherit;
 }
 
-.creator textarea {
-	min-block-size: 5rem;
-	resize: vertical;
-}
-
-.breadcrumbs {
-	flex-wrap: wrap;
-	color: var(--semantic-color-text-secondary);
-	font-size: 0.875rem;
-}
-
-.breadcrumbs span:not(:last-child)::after {
-	content: " / ";
+.searchField input,
+.overlayEditor select {
+	inline-size: 100%;
 }
 
 .root h2 {
@@ -128,6 +112,28 @@
 	margin: 0;
 	padding: 0;
 	list-style: none;
+}
+
+.tree:empty {
+	display: none;
+}
+
+.writeBullet {
+	min-block-size: 2.4rem;
+	padding: 0.35rem 0.55rem;
+	border: 1px solid transparent;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: transparent;
+	color: var(--semantic-color-text-secondary);
+	font: inherit;
+	text-align: start;
+	cursor: text;
+}
+
+.writeBullet:hover,
+.writeBullet:focus-visible {
+	background: var(--semantic-color-background-fill-ghost-hover);
+	border-color: var(--semantic-color-border-secondary);
 }
 
 .item {
@@ -214,16 +220,11 @@
 	cursor: pointer;
 }
 
-.hints,
 .recovery {
 	display: flex;
 	align-items: baseline;
 	justify-content: space-between;
 	gap: 1rem;
-}
-
-.hints output {
-	min-inline-size: 5rem;
 }
 
 .recovery {
@@ -306,10 +307,6 @@
 	max-inline-size: 24rem;
 }
 
-.creator footer {
-	justify-content: flex-end;
-}
-
 .cycle {
 	color: var(--semantic-color-text-warning);
 	font-size: 0.75rem;
@@ -348,15 +345,7 @@
 	cursor: pointer;
 }
 
-.quickCapture {
-	border-color: var(--semantic-color-border-information);
-}
-
-.quickCapture textarea {
-	min-block-size: 4rem;
-}
-
-.quickCreate {
+.missingTarget {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
@@ -395,10 +384,61 @@
 	font-size: 0.875rem;
 }
 
-.viewSwitcher {
+.relatedToggle {
+	align-self: flex-start;
+	padding: 0.2rem 0.35rem;
+	border: 0;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.relatedList {
+	margin: 0;
+	padding-inline-start: 1.5rem;
+	list-style-type: circle;
+}
+
+.relatedList li + li {
+	margin-block-start: 0.3rem;
+}
+
+.relatedRow {
 	display: flex;
-	align-items: center;
-	gap: var(--semantic-dimension-space-gap-small);
+	align-items: baseline;
+	gap: 0.4rem;
+}
+
+.relatedLink,
+.relationBadges {
+	min-inline-size: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.relatedLink {
+	text-align: start;
+}
+
+.relationBadges {
+	flex: 0 0 auto;
+	max-inline-size: 50%;
+}
+
+.relationBadge {
+	display: inline-block;
+	padding-inline: 0.35rem;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-small);
+	color: var(--semantic-color-text-secondary);
+	font-size: 0.8rem;
+}
+
+.relationBadge + .relationBadge {
+	margin-inline-start: 0.4rem;
 }
 
 .viewLink {

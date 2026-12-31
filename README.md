@@ -6,9 +6,13 @@ truth for blocks and edges; Atlas stores connection settings and saved-view stat
 
 ## Writing in Outline
 
-Switch from **Focus** to **Outline** without leaving the current pane or losing the current block. Open a root
-or use **Quick capture**. **Add child** opens a bullet
-under the root. On a row, **•••** reveals Add child, Edit (including title and kind), Hoist, links and other actions.
+Switch from **Focus** to **Outline** without leaving the current pane or losing the current block. Search to open
+an existing root, or use **New block** in Focus and then switch to Outline. Click **Write a bullet…** below the root
+body or its existing outline to append a bullet. On a row, **•••** reveals Add child, Edit (including title and
+kind), Hoist, links and other actions.
+
+**Related (n)** shows the root's semantic neighbors as single-line links. Click one to open the full block as the
+new root; **Back** beside the root's actions returns to the previous block.
 
 - Click a bullet's text or press F2 on a focused row to edit its **body**. The title stays separate and optional.
 - Enter on a row or at the end of its text adds a sibling below its subtree. At the beginning of nonempty text,

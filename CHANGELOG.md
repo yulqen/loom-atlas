@@ -1,7 +1,16 @@
 ## [Unreleased]
 
+### Changed
+
+- Outline: keep block search without the raw root ID field, hide the always-on writing instructions, and use a
+  click-to-write row in the outline instead of an Add child button in the root header.
+- Outline: keep Related previews left-aligned on one line, replace the visible breadcrumb trail with Back in the root
+  header, and remove the Quick capture panel. New standalone blocks can still be created in Focus.
+
 ### Added
 
+- Outline: **Related (n)** shows the root's direct semantic neighbors separately from editable bullets. It starts
+  collapsed when the root has structural children and open otherwise. Select a neighbor to hoist it without changing links.
 - Outline: mid-body splits now create default `mentions` edges on the new sibling for valid inline references
   carried into the suffix while keeping all original edges intact; Backspace at the start of an empty draft
   discards it, and Backspace at the start of an untitled, childless, relationship-free sibling merges it atomically

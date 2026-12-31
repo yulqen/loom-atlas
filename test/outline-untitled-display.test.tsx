@@ -11,7 +11,7 @@ afterEach(closePage);
 it("keeps an untitled bullet body-only in Focus and leaves its optional title blank in Edit", async () => {
 	const page = await componentPage({ as: "editor", viewport: { width: 1280, height: 900, phone: false } });
 	await openOutline(page);
-	await page.user.click(page.screen.getByRole("button", { name: "Add child" }));
+	await page.user.click(page.screen.getByRole("button", { name: "Write a bullet…" }));
 	await page.user.keyboard("Body only");
 	await waitFor(() => assert.ok(row("edg_new_1")));
 	await page.user.keyboard("{Escape}");

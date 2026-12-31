@@ -24,6 +24,8 @@ it("inserts a duplicate-title target at the caret and saves its mentions edge on
 	await page.user.type(input, " [[Gish");
 	const options = await page.screen.findAllByRole("option", { name: /Gish/ });
 	assert.equal(options.length, 2);
+	assert.ok(page.screen.getByRole("option", { name: /Gish.*entity.*general/ }));
+	assert.ok(page.screen.getByRole("option", { name: /Gish.*thought.*work/ }));
 	await page.user.keyboard("{ArrowDown}{Enter}");
 	assert.equal(input.value, "Two body [[blk_gish_duplicate|Gish]] ");
 	assert.equal(document.activeElement, input);
@@ -42,12 +44,17 @@ it("inserts a duplicate-title target at the caret and saves its mentions edge on
 	);
 	await page.user.keyboard("{Escape}");
 	await within(row("edg_two")).findByRole("button", { name: "Gish" });
+	await page.user.click(within(row("edg_two")).getByText("after"));
+	fireEvent.input(activeTextarea(), { target: { value: "Two body without a link" } });
+	await page.user.keyboard("{Escape}");
+	await waitFor(async () => assert.equal(await blockBody("blk_two"), "Two body without a link"));
+	assert.equal((await findEdges("blk_two", "blk_gish_duplicate", "mentions")).length, 1);
 });
 
 it("creates a new bullet and its inline mentions in one create operation", async () => {
 	const page = await componentPage({ as: "editor" });
 	await openOutline(page);
-	await page.user.click(page.screen.getByRole("button", { name: "Add child" }));
+	await page.user.click(page.screen.getByRole("button", { name: "Write a bullet…" }));
 	await page.user.type(activeTextarea(), "See [[Gish");
 	await page.screen.findAllByRole("option", { name: /Gish/ });
 	await page.user.keyboard("{Enter}");
@@ -145,7 +152,7 @@ it("creates a missing target inline with explicit kind, cancels cleanly, and sav
 it("creates a missing target inline for a brand-new bullet and saves both link and bullet atomically", async () => {
 	const page = await componentPage({ as: "editor" });
 	await openOutline(page);
-	await page.user.click(page.screen.getByRole("button", { name: "Add child" }));
+	await page.user.click(page.screen.getByRole("button", { name: "Write a bullet…" }));
 	await page.user.type(activeTextarea(), "Listen to [[Adore");
 	const createBtn = await page.screen.findByRole("button", { name: "Create target block" });
 	const picker = createBtn.closest<HTMLElement>("[data-inline-picker]");

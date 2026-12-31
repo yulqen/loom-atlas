@@ -3,14 +3,16 @@ import { afterEach, beforeEach, it } from "node:test";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { closePage, componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { HostedView } from "@earendil-works/pi-roam/v1/web";
+import { within } from "@testing-library/dom";
 import { useState } from "react";
 import { type AtlasId, AtlasKind, AtlasView } from "../contract.ts";
-import { ensureLoom } from "./outline-view.node.ts";
+import { ensureLoom, findEdges, seedRootConnections } from "./outline-view.node.ts";
 
 beforeEach(ensureLoom);
 afterEach(closePage);
 
-it("switches Focus and Outline through the existing host pane and keeps its root", async () => {
+it("switches Focus and Outline in place, with related blocks separate from structural children", async () => {
+	await seedRootConnections();
 	const page = await componentPage({ as: "editor" });
 	const machine = (await page.things.placesIn(page.pi)).find((row) => row.kind === ThisDevice.name)?.thing;
 	assert.ok(machine);
@@ -38,9 +40,62 @@ it("switches Focus and Outline through the existing host pane and keeps its root
 	const pane = document.querySelector("[data-test-atlas-pane]");
 	const moves = page.moves.length;
 	await page.user.click(await page.screen.findByRole("button", { name: "Outline" }));
-	const field = (await page.screen.findByRole("textbox", { name: "Root block ID" })) as HTMLInputElement;
-	assert.equal(field.value, "blk_one");
-	assert.equal(field.closest("[data-test-atlas-pane]"), pane);
+	const search = await page.screen.findByRole("searchbox", { name: "Search for a block…" });
+	assert.equal(search.closest("[data-test-atlas-pane]"), pane);
+	await page.screen.findByRole("heading", { name: "One" });
+	assert.equal(page.screen.queryByRole("textbox", { name: "Root block ID" }), null);
+	assert.equal(page.screen.queryByText(/^Click text or press F2/), null);
+	assert.equal(page.screen.queryByRole("textbox", { name: "Quick capture" }), null);
+	assert.equal(page.screen.queryByRole("button", { name: "Back" }), null);
+
+	const related = await page.screen.findByRole("region", { name: "Related blocks" });
+	const toggle = within(related).getByRole("button", { name: "Related (2)" });
+	assert.equal(toggle.getAttribute("aria-expanded"), "false");
+	assert.equal(within(related).queryByRole("button", { name: "Smashing Pumpkins" }), null);
+	const tree = page.screen.getByRole("tree", { name: "Outline" });
+	assert.equal(within(tree).getAllByRole("treeitem").length, 2);
+	assert.ok(!tree.contains(related));
+	await page.user.click(toggle);
+	assert.ok(within(related).getByText("Incoming · inspires"));
+	assert.ok(within(related).getByText("Outgoing · mentions"));
+	const longLink = within(related).getByRole("button", { name: /^An untitled related block/ });
+	const longLinkStyle = getComputedStyle(longLink);
+	assert.equal(longLinkStyle.whiteSpace, "nowrap");
+	assert.equal(longLinkStyle.textOverflow, "ellipsis");
+	assert.equal(longLinkStyle.textAlign, "start");
+	assert.ok(longLink.scrollWidth > longLink.clientWidth, "long previews are clipped, not wrapped");
+	const badge = within(related).getByText("Incoming · answers");
+	assert.ok(badge.getBoundingClientRect().left >= longLink.getBoundingClientRect().right);
+	const target = within(related).getByRole("button", { name: "Smashing Pumpkins" });
+	await page.user.click(target);
+	await page.screen.findByRole("heading", { name: "Smashing Pumpkins" });
+	const neighborToggle = await page.screen.findByRole("button", { name: "Related (2)" });
+	assert.equal(neighborToggle.getAttribute("aria-expanded"), "true");
+	const write = page.screen.getByRole("button", { name: "Write a bullet…" });
+	const rootBody = page.screen.getByText("Smashing Pumpkins body");
+	assert.ok(rootBody.compareDocumentPosition(write) & Node.DOCUMENT_POSITION_FOLLOWING);
+	assert.ok(write.compareDocumentPosition(neighborToggle) & Node.DOCUMENT_POSITION_FOLLOWING);
+	write.focus();
+	await page.user.keyboard("{Enter}");
+	assert.ok(document.activeElement instanceof HTMLTextAreaElement);
+	assert.ok(document.activeElement.closest("[data-outline-draft]"));
+	await page.user.keyboard("{Escape}");
+	assert.equal(document.querySelector("[data-outline-draft]"), null);
+	assert.equal(page.calls.log.filter((call) => call.method === "createOutlineChild").length, 0);
+	assert.ok(page.screen.getByRole("button", { name: "One" }));
+	assert.equal((await findEdges("blk_pumpkins", "blk_one", "child_of")).length, 0);
+	assert.equal((await findEdges("blk_pumpkins", "blk_one", "inspires")).length, 1);
+	assert.equal(page.screen.queryByRole("navigation", { name: "Back" }), null);
+	const rootHeader = document.querySelector<HTMLElement>("[data-outline-root]");
+	assert.ok(rootHeader);
+	await page.user.click(within(rootHeader).getByRole("button", { name: "Back" }));
+	await page.screen.findByRole("heading", { name: "One" });
+	assert.equal(page.screen.queryByRole("button", { name: "Back" }), null);
+	assert.equal(
+		(await page.screen.findByRole("button", { name: "Related (2)" })).getAttribute("aria-expanded"),
+		"false",
+	);
+
 	await page.user.click(await page.screen.findByRole("button", { name: "Focus" }));
 	await page.screen.findByRole("textbox", { name: "Search blocks" });
 	assert.equal(document.querySelector("[data-test-atlas-pane]"), pane);

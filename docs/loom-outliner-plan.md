@@ -3,7 +3,7 @@
 - **Name:** New project idea (working document title: Loom brainstorming outliner; suggested title: Loom Outliner)
 - **Scope:** Design a malleable root-block brainstorming outliner over Loom's typed block graph
 - **Repository:** `/home/dev/code/loom-atlas` (with Loom core in `/home/dev/code/heebiejeebie/core`)
-- **Status:** Outline, inline links, legacy associations and pane-local Focus ↔ Outline switching are applied. Phase 3A inline writing is live (R-019). Phase 3B atomic splitting is live (R-020). Phase 3C connected writing is complete and live: inline reference picking (R-021, R-023), inline missing-target creation and refined keyboard navigation (R-024), and split-suffix default `mentions` (D-026) plus safe Backspace merge (D-027) are all applied in Atlas and verified on the restarted Loom service (`canSplit: true`, `canMerge: true`, R-025). Untitled display duplication is fixed (R-022). U-013 (surfacing Focus related blocks in Outline), custom aliases, richer overlays, legacy-cycle browser fixture, and scale/live work remain open; export is deprioritized.
+- **Status:** Outline, inline links, legacy associations and pane-local Focus ↔ Outline switching are applied. Phase 3A inline writing is live (R-019). Phase 3B atomic splitting is live (R-020). Phase 3C connected writing is complete and live: inline reference picking (R-021, R-023), inline missing-target creation and refined keyboard navigation (R-024), and split-suffix default `mentions` (D-026) plus safe Backspace merge (D-027) are all applied in Atlas and verified on the restarted Loom service (`canSplit: true`, `canMerge: true`, R-025). Untitled display duplication is fixed (R-022). The inline-association stale-write fix is deployed and the updated binary was verified after restart. The U-013 read-only Related disclosure (D-028), layout cleanup (D-029), and click-to-write entry point (D-030) are applied in Atlas (R-027–R-029), pending Lemon's manual brainstorming sign-off. Custom aliases, richer overlays, legacy-cycle browser fixture, and scale/live work remain open; export is deprioritized.
 
 ## Concept and design questions
 
@@ -45,18 +45,18 @@ An **outline view** is a malleable projection over Loom for brainstorming, not a
 
 ## What exists today
 
-### Loom Atlas — baseline `691ee30` → current `861ff15`
+### Loom Atlas — baseline `691ee30` → implementation snapshot `1cd3524`
 
 - Blocks already have ID, kind, space, title, body, tags, and timestamps; edges have ID, endpoints, relation, optional `position`, and note.
-- V9–V12 Atlas contracts add lazy outline reads (`outlineChildren`), atomic create/move/reorder/remove/split (`createOutlineChild`, `moveOutlineChild`, `reorderOutlineChildren`, `removeOutlineChild`, `splitOutlineChild`), atomic inline association (`associateInlineLink`), and batch target lookup (`blocksByIds`).
-- Outline UI provides pane-local Focus ↔ Outline switching, root search/hoisting with breadcrumbs, lazy expansion/pagination, body-first in-place writing (Phase 3A), atomic mid-body splitting (Phase 3B), inline `[[` reference picking (Phase 3C), row-level Associations panel, Link distant block editor, and explicit semantic overlays.
+- V9–V14 Atlas contracts add lazy outline reads (`outlineChildren`), atomic create/move/reorder/remove/split/merge (`createOutlineChild`, `moveOutlineChild`, `reorderOutlineChildren`, `removeOutlineChild`, `splitOutlineChild`, `mergeOutlineChild`), atomic inline association (`associateInlineLink`), and batch target lookup (`blocksByIds`). V13 adds inline mentions on child creation; V14 adds split-suffix mentions and safe merge.
+- Outline UI provides pane-local Focus ↔ Outline switching, root search/hoisting with a Back button in the root header, lazy expansion/pagination, body-first in-place writing (Phase 3A), atomic mid-body splitting (Phase 3B), inline `[[` reference picking (Phase 3C), row-level Associations panel, Link distant block editor, and explicit semantic overlays.
 - Block search is still capped at 200 with no offset (U-005).
 - SSE transport was probed successfully, but Atlas does not yet consume a live event stream: `README.md`, `docs/transport-spike.md`.
 
-### Loom core — baseline `6f24a42` → migrated `user_version = 1`
+### Loom core — baseline `6f24a42` → implementation snapshot `be71385` (`user_version = 1`)
 
 - Version-1 schema adds `edges.position` (nullable, unique partial index `(to_id, position) WHERE rel = 'child_of' AND position IS NOT NULL`) and `blocks.outline_revision`, with deterministic backfill and FTS rebuild.
-- Transactional outline endpoints: `GET/POST /api/blocks/{id}/outline-children`, `POST /api/outline/split`, `POST /api/outline/move`, `POST /api/outline/reorder`, `POST /api/outline/remove`, `POST /api/outline/associate`.
+- Transactional outline endpoints: `GET/POST /api/blocks/{id}/outline-children`, `POST /api/outline/split`, `POST /api/outline/move`, `POST /api/outline/reorder`, `POST /api/outline/remove`, `POST /api/outline/associate`, `POST /api/outline/merge`.
 - Space search includes descendant spaces, returns at most 200 blocks, and has no block-search offset (U-005).
 - Assemblies (`assemblies`, `assembly_items`) remain latent schema and explicitly deprioritized (D-007).
 
@@ -102,6 +102,9 @@ An **outline view** is a malleable projection over Loom for brainstorming, not a
 | **D-025 — Confirmed:** new empty bullets are local drafts. Indent or outdent before writing; Escape discards the empty draft. Once the user writes, persist automatically. | Avoid creating empty blocks or speculative graph changes. Does not authorize deleting an existing block whose body becomes empty. | Lemon approved ephemeral empty bullets after D-023. |
 | **D-026 — Confirmed (R-018):** mid-body Enter splits create default `mentions` edges from the new sibling to valid live inline targets carried into the suffix, while preserving all original edges on the source block (D-020, D-023). | Keeps backlinks accurate for inline references moved into the new sibling without copying unrelated semantic overlays or failing on missing/archived targets. | Lemon approved R-018 recommendation on 2026-12-30; implemented in R-025. |
 | **D-027 — Confirmed (Option B):** Backspace on an empty unsaved draft discards it with zero writes and focuses the previous bullet; Backspace at offset 0 of a persisted bullet merges it into its previous sibling only when untitled, childless, single-parent, and free of semantic overlays/associations (appending body and archiving the source atomically), refusing otherwise with a clear notice. | Gives natural outliner Backspace joining for plain thoughts while protecting titled blocks, subtrees, overlays, and distant associations from accidental loss. | Lemon chose Option B on 2026-12-30; implemented in R-025. |
+| **D-028 — Confirmed:** Show a read-only **Related (n)** disclosure for the hoisted root's direct semantic neighbors, outside the structural tree. Default to collapsed if the root has structural children and expanded otherwise; omit it when there are no neighbors. | Preserve the Focus context without making semantic links participate in Enter, Tab, reorder, or merge. Count distinct blocks, show relationship type and direction, and navigate by hoisting. | Lemon confirmed the disclosure default and approved the first slice; U-013, R-027. |
+| **D-029 — Confirmed:** Keep Related entries to one left-aligned line with ellipsis, retain click-to-hoist without a reveal button, remove visible breadcrumbs, and put Back next to the root actions. Remove the dedicated Quick capture panel. | Lemon found whole-body link labels and repeated history distracting and does not use Quick capture. New blocks can still be made in Focus; the in-bullet `[[` workflow stays in Outline. | Lemon's live UI feedback and explicit requests; R-028. |
+| **D-030 — Outline entry point:** Keep block search and kind filtering; remove the raw root ID form, always-on shortcut text, and user-facing revision number. Append direct children via a click-to-write row below the root body or existing outline, not an Add child button in the root header. | Keep the upper pane focused on the block and make starting to write feel like opening a new bullet on the page. | Lemon's pre-commit UI feedback; R-029. |
 | **Open:** custom aliases, richer overlay UI, custom-relation policy, legacy-cycle browser fixture, scale/live behavior, and future structural references. | Product and scale decisions tracked in U-002, U-004, U-005, U-010. | Ongoing. |
 
 ## Open unknowns
@@ -111,7 +114,7 @@ Use stable IDs; never renumber an unknown after creating it.
 - **U-001 — Resolved:** root block with structural descendants; any block can be hoisted; space is not the boundary.
 - **U-002 — Partially resolved:** Move and `child -child_of→ parent` confirmed (D-005, D-011). Future Reference/Copy actions, multiple-parent policy, and browser fixture for legacy cycles remain open.
 - **U-003 — Resolved for initial slice:** edge-position storage + atomic Loom-core transactions implemented and live (D-012, D-015–D-018).
-- **U-004 — Implemented and hardened:** stable-ID `[[blk_…|Label]]` parser, current-title resolution, duplicate disambiguation, missing-target create/cancel, quick capture, hoisting, atomic existing-body association, and in-bullet writing picker complete. Custom aliases and unresolved-link visual treatment remain deferred.
+- **U-004 — Implemented and hardened:** stable-ID `[[blk_…|Label]]` parser, current-title resolution, duplicate disambiguation, missing-target create/cancel, hoisting, atomic existing-body association, and in-bullet writing picker complete. The separate Quick capture surface was later removed (D-029). Custom aliases and unresolved-link visual treatment remain deferred.
 - **U-005 — Open:** scale (block search 200-cap, no offset) and SSE live updates with resynchronization after dropped events.
 - **U-006 — Partially resolved:** Enter/Tab Move, hoisting, tangent branching, inline/distant association, and body-first writing implemented. Collapse shortcuts, drag reorder, backlinks, and block refs remain unprioritized.
 - **U-007 — Resolved:** parent space inherited at creation (D-014, D-018); new roots default to `general` (D-021).
@@ -120,13 +123,7 @@ Use stable IDs; never renumber an unknown after creating it.
 - **U-010 — Partially resolved:** independence and explicit removal confirmed (D-010); richer overlay presentation, large-list picker search, and custom-relation policy deferred.
 - **U-011 — Resolved:** D-015–D-018 implemented, migrated, and verified live (R-008–R-010).
 - **U-012 — Resolved:** body-first writing (3A), atomic splitting with suffix default `mentions` (3B + D-026), in-bullet `[[` linking & inline missing-target creation, refined keyboard navigation, and safe Option B Backspace merge (3C + D-027) are implemented and verified.
-- **U-013 — Open (new, 2026-12-30):** Should existing non-`child_of` related blocks of the focused/hoisted block appear as bullets when switching from Focus (graph view) into Outline?
-  - **Why it matters:** Most existing Loom blocks are connected by semantic relations (`answers`, `inspires`, `mentions`, `related_to`, etc.) rather than `child_of`. Today, switching from a well-connected Focus block to Outline shows an empty tree (and the root block doesn't even expose an Associations list), creating a jarring gap between legacy Loom graphs and the outliner.
-  - **Design tension:** D-008/D-011/D-012 keep `child_of` as the sole ordered, acyclic structural edge so `Enter`/`Tab`/reorder/merge remain deterministic and never silently mutate semantic meaning (D-010). Non-`child_of` relations can be cyclic, bidirectional, and unordered.
-  - **Candidate directions to evaluate with Lemon:**
-    - **A. Visually distinct "Related / Connected" bullets section under the hoisted root** (e.g. hollow bullet `◦` + relation/direction badge, clickable to Hoist or expand, plus an explicit **"Bring into outline"** action that adds `child_of` when you actually want to structure/order it). Preserves D-008/D-010 cleanly while making legacy graphs immediately alive in Outline.
-    - **B. View mode toggle (`Outline` vs `Outline + Related`)** showing non-`child_of` neighbors inline with distinct styling and explicit promotion to `child_of` on structural edits.
-    - **C. Auto-project all direct neighbors as bullets** (needs explicit rules for deterministic ordering, cycles, and what `Tab`/reorder/merge do to a non-`child_of` edge).
+- **U-013 — Resolved for the read-only slice (D-028, R-027):** When switching from Focus to Outline, keep direct non-`child_of` neighbors visible in a separate root-level **Related (n)** section. Show connections by default when there are no structural children; otherwise tuck them behind the disclosure. Selecting a neighbor hoists it without writes. Neither inline projection nor automatic promotion was chosen. An explicit **Bring into outline** action is deferred until Move vs. adding another parent is decided (U-002).
 
 ## Research & verification log
 
@@ -173,6 +170,37 @@ Use stable IDs; never renumber an unknown after creating it.
   - Verification: Loom `go vet ./...`, `go test ./... -count=1`, and `go test -race ./internal/db ./internal/graph ./internal/api -count=1` all passed. Atlas `npm run check` (`tsc`, `biome`, `pi-roam plugin check`: 0 findings across 67 files), `npm test` (48/48 unit tests), and all 16 Outline browser suites (`test/outline-*.test.tsx`, **30/30 tests passed**) passed.
   - Deployment: Loom binary installed at `/home/dev/code/heebiejeebie/bin/loom` (SHA-256 `9b4e9ae934048bd3ed456b6843f2d50cd152e07dbe1fc91be1aa9733db764511`); previous binary backed up at `/home/dev/code/heebiejeebie/bin/loom.before-merge-split-links.20261230T2138Z` (SHA-256 `5647906453d5a6ef02a062fd71ce64e8ed985db222dba1e0dcbd70edf40a826b`). No DB migration required. `lemon.loom` applied to Pi Roam; restarted Loom verified live on PID `1949795` (`ok: true`, `canSplit: true`, `canMerge: true`, zero real-data mutations).
 
+### R-026 — Repository handover verification
+
+- **Main LLM decision:** external research **not needed**. Local Git, code, tests, and read-only runtime checks answer the verification question. U-013's visibility and interaction choices need Lemon's workflow input, not outside precedent.
+- **Targeted question:** Does the checked-in plan match both implementation histories, and what should be checked before the next design slice?
+- **Evidence:** Atlas `bcd5f38` introduces inline target creation, keyboard refinements, and this plan. Atlas `1cd3524338b724df56ca0daefc8ac463762c8cec` and Loom core `be713854531fad281b9712a876f176c297615f50` implement D-026/D-027. Both were clean and matched their local `origin/master` refs at inspection. Read-only Loom health and outline requests returned `ok: true`, `canSplit: true`, `canMerge: true`; no live data was changed. Atlas unit tests passed 48/48. Browser tests were not rerun for this audit.
+- **New correctness finding:** Loom `go test ./... -count=1` failed once and passed on rerun. The existing `TestAssociateInlineIsAtomicAndRejectsStaleBodies` failed in 13 of 20 runs in a targeted repeat. At `be71385`, `core/internal/graph/outline_write.go` (`AssociateInline`) checks `ExpectedUpdatedAt` but then assigns wall-clock milliseconds to `UpdatedAt`; two writes in the same millisecond can leave the token unchanged and allow a stale body write and edge creation. Prioritize deterministic stale-write rejection over UI polish; test the collision without adding a timing delay. Audit scope beyond this endpoint is unverified.
+- **U-013 evidence and open choice:** Atlas `outline-view.tsx` renders no root Associations panel, but its row panel already reads `neighborhood` at depth 1 and filters out `child_of`. A root-only, read-only Related section is a candidate for an Atlas-only first slice. Default visibility and whether to later offer Move vs. an additional parent are not decided.
+
+### R-027 — Related disclosure and stale-write correction
+
+- **Main LLM decision:** external research **not needed**. Lemon approved the visibility behavior, and the existing local neighborhood contract and optimistic write tests cover the implementation questions.
+- **Targeted question:** Can a Focus root retain semantic navigation in Outline without changing structure, and can a stale association be rejected even when wall time cannot advance the write token?
+- **Evidence:** Atlas `outline-view.tsx` reads the root's depth-one neighborhood, excludes structural edges and self-links, and groups relation/direction badges by distinct neighbor. `test/outline-switch.test.tsx` covers Focus → Outline, both disclosure defaults, relationship count and direction, hoisting/Back, and no new structural edge.
+- **Evidence:** Loom commit `bf9d3b6935bd805ed70a01e6eb9efea4770a53b7` updates `core/internal/graph/outline_write.go` and `core/internal/graph/service.go` to make `UpdatedAt` advance for `AssociateInline` and ordinary `UpdateBlock`, even when the millisecond clock has not advanced. `core/internal/graph/outline_test.go` seeds a token ahead of wall time to exercise the boundary without sleeps and checks stale requests have no effect. Other write paths were not changed by this fix.
+- **Verification:** Atlas TypeScript, Biome, and plugin checks passed; 48/48 unit tests and 30/30 Outline browser tests passed. Loom `go test ./... -count=1`, `go vet ./...`, and 50 repetitions of the deterministic regression passed.
+- **Deployment:** After Lemon's restart, Loom was healthy and still running the previous binary (`9b4e9ae9…`). Built and staged the updated executable at `/home/dev/code/heebiejeebie/bin/loom` (SHA-256 `d168d79e2d4f8e924f035fa7e996189459660d58e2465f3960af42b1901a0c78`), backing up the prior executable. After Lemon restarted again, `/proc/1988373/exe` matched the staged SHA-256; read-only health and outline requests returned `ok: true`, `canSplit: true`, and `canMerge: true`. Atlas's Related UI was applied with `pi-roam apply`; server, worker, and web reloaded, and `pi-roam plugin list` confirmed `lemon.loom` is on with no pending changes. No live Loom data was changed.
+
+### R-028 — Outline layout cleanup from live feedback
+
+- **Main LLM decision:** external research **not needed**. Lemon identified the issues in live Atlas and chose the navigation and capture changes; local browser tests can verify them.
+- **Targeted question:** Can Related remain a compact single-line list, with Back still available near the content but no repeated history or unused Quick capture form?
+- **Evidence:** `outline-view.tsx` now retains a private stack of root IDs, renders Back in the root header, and removes the dedicated Quick capture path. `outline-view.module.css` left-aligns and ellipsizes long Related labels while reserving space for relation badges. `test/outline-switch.test.tsx` checks an overlong body-only label, same-line badge, Back location and behavior, and absence of the form and trail. Existing in-bullet picker tests retain duplicate selection, explicit missing-target creation and cancel, and preservation of an association when its link text is deleted; obsolete Quick capture cases were removed.
+- **Verification and rollout:** Atlas TypeScript, Biome, and plugin checks passed, as did 48/48 unit tests and 27/27 Outline browser tests. `pi-roam apply` reloaded the server, worker and web; `lemon.loom` is on with no pending changes. No Loom changes or restart required.
+
+### R-029 — Compact Outline header and click-to-write row
+
+- **Main LLM decision:** external research **not needed**. Lemon identified the header clutter and the existing draft editor can handle the requested click-to-write behavior.
+- **Targeted question:** Can writers choose any root by search and start a bullet from the page, without the raw ID form or permanent instructions?
+- **Evidence:** `outline-view.tsx` and `link-pickers.tsx` retain block search and its kind filter, and the **Write a bullet…** row appends an unsaved child using the existing editor. It sits after the root body or existing bullets and before Related, works by pointer and keyboard, and is not shown without edit access. Saving and failure feedback remain. `test/outline-helpers.ts` exercises opening a root by search; `test/outline-switch.test.tsx` verifies the pared-back header and that starting and dismissing a draft under a childless root performs no writes. Existing write/inline-link tests exercise click-to-write and persistence.
+- **Verification:** Atlas TypeScript, Biome, plugin checks, and 48/48 unit tests passed. All 27 Outline browser cases passed across the main run and a serial retry of cases interrupted by browser/esbuild startup failures. `pi-roam apply` reloaded Atlas on server, worker and web; no Loom restart was required.
+
 ## Proposed work
 
 ### Phase 0 — Structural, association, inline-link, and legacy-overlay semantics
@@ -195,7 +223,7 @@ Use stable IDs; never renumber an unknown after creating it.
 - [ ] Define and implement custom aliases if Lemon later wants them.
 - [ ] Add paginated/arbitrary-depth block search beyond the 200-block cap (U-005).
 - [ ] Improve rapid association, backlinks, collapse, keyboard commands, and semantic-label presentation according to Lemon's observed workflow.
-- [ ] **U-013:** Decide and implement how existing non-`child_of` related blocks of a focused/hoisted block appear as bullets when moving from Focus (graph view) into Outline.
+- [x] **U-013:** Implement the root-level read-only Related disclosure with hoisting and context-sensitive defaults (D-028, R-027).
 - [ ] Add SSE consumption with resynchronization after dropped events if live updates become important (U-005).
 
 ### Phase 3A — Body-first writing (live, R-019)
