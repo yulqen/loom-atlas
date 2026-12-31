@@ -12,7 +12,8 @@ body or its existing outline to append a bullet. On a row, **•••** reveals
 kind), Hoist, links and other actions.
 
 **Related (n)** shows the root's semantic neighbors as single-line links. Click one to open the full block as the
-new root; **Back** beside the root's actions returns to the previous block.
+new root; **Back** beside the root's actions returns to the previous block. Web URLs in Outline block text open in a
+new browser tab instead.
 
 - Click a bullet's text or press F2 on a focused row to edit its **body**. The title stays separate and optional.
 - Enter on a row or at the end of its text adds a sibling below its subtree. At the beginning of nonempty text,

@@ -11,6 +11,9 @@ export type InlineSegment =
 			readonly start: number;
 	  };
 
+type WebSegment = { readonly type: "web"; readonly text: string; readonly href: string; readonly start: number };
+type DisplaySegment = InlineSegment | WebSegment;
+
 const BLOCK_ID = /^[a-zA-Z0-9_-]+$/;
 const ESCAPABLE = new Set(["\\", "[", "]", "|"]);
 
@@ -53,8 +56,47 @@ function parseLinkAt(text: string, start: number): ParsedLink | undefined {
 	return undefined;
 }
 
+function webLinkAt(text: string, start: number): WebSegment | undefined {
+	if (!/[hH]/.test(text[start]!) || (start > 0 && /[\p{L}\p{N}_+./:@-]/u.test(text[start - 1]!))) return;
+	const match = /^https?:\/\/[^\s<>"“”‘’\\]+/i.exec(text.slice(start));
+	if (!match) return;
+
+	const candidate = match[0];
+	// Preserve balanced URL delimiters (such as Wikipedia's parentheses or an IPv6 host), but not prose wrappers.
+	const balance = { ")": 0, "]": 0, "}": 0 };
+	for (const char of candidate) {
+		if (char === "(") balance[")"]++;
+		else if (char === "[") balance["]"]++;
+		else if (char === "{") balance["}"]++;
+		else if (char === ")" || char === "]" || char === "}") balance[char]--;
+	}
+	let end = candidate.length;
+	while (end > 0) {
+		const last = candidate[end - 1]!;
+		if (/[.,;:!?']/.test(last)) end--;
+		else if ((last === ")" || last === "]" || last === "}") && balance[last] < 0) {
+			balance[last]++;
+			end--;
+		} else break;
+	}
+	const label = candidate.slice(0, end);
+	const url = URL.parse(label);
+	if (!url || (url.protocol !== "https:" && url.protocol !== "http:")) return;
+	return { type: "web", text: label, href: url.href, start };
+}
+
 export function parseInlineLinks(text: string): InlineSegment[] {
-	const segments: InlineSegment[] = [];
+	return parseSegments(text, false);
+}
+
+export function parseDisplayLinks(text: string): DisplaySegment[] {
+	return parseSegments(text, true);
+}
+
+function parseSegments(text: string, web: false): InlineSegment[];
+function parseSegments(text: string, web: true): DisplaySegment[];
+function parseSegments(text: string, web: boolean): DisplaySegment[] {
+	const segments: DisplaySegment[] = [];
 	let plain = "";
 	let plainStart = 0;
 	let index = 0;
@@ -85,6 +127,14 @@ export function parseInlineLinks(text: string): InlineSegment[] {
 				plainStart = index;
 				continue;
 			}
+		}
+		const url = web ? webLinkAt(text, index) : undefined;
+		if (url) {
+			flush();
+			segments.push(url);
+			index += url.text.length;
+			plainStart = index;
+			continue;
 		}
 		if (plain === "") plainStart = index;
 		plain += char;

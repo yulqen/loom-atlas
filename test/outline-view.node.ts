@@ -80,6 +80,11 @@ export async function resetLoom(): Promise<void> {
 	];
 }
 
+export async function seedWebLinks(): Promise<void> {
+	blocks.get("blk_one")!.body = "Root reference: https://example.com/root.";
+	blocks.get("blk_two")!.body = "See https://example.org/bullet and [[blk_gish|Gish]].";
+}
+
 export async function seedRootConnections(): Promise<void> {
 	const question = blocks.get("blk_three")!;
 	question.title = "";

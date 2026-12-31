@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { parseInlineLinks } from "./inline-links.ts";
+import { parseDisplayLinks } from "./inline-links.ts";
 import styles from "./outline-view.module.css";
 
 export function InlineText({
@@ -13,11 +13,22 @@ export function InlineText({
 	onEdit?: ((offset: number) => void) | undefined;
 	titleFor: (blockId: string, cachedLabel: string) => string;
 }) {
-	const segments = useMemo(() => parseInlineLinks(text), [text]);
+	const segments = useMemo(() => parseDisplayLinks(text), [text]);
 	return (
 		<>
 			{segments.map((segment) =>
-				segment.type === "text" && onEdit ? (
+				segment.type === "web" ? (
+					<a
+						key={segment.start}
+						className={`${styles.inlineLink} ${styles.webLink}`}
+						data-writing-control
+						href={segment.href}
+						target="_blank"
+						rel="noopener noreferrer"
+					>
+						{segment.text}
+					</a>
+				) : segment.type === "text" && onEdit ? (
 					<button
 						type="button"
 						data-writing-control

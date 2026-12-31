@@ -9,6 +9,7 @@
 
 ### Added
 
+- Outline: HTTP and HTTPS URLs in root and bullet text open in a new browser tab without changing Loom link navigation.
 - Outline: **Related (n)** shows the root's direct semantic neighbors separately from editable bullets. It starts
   collapsed when the root has structural children and open otherwise. Select a neighbor to hoist it without changing links.
 - Outline: mid-body splits now create default `mentions` edges on the new sibling for valid inline references

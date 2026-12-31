@@ -3,10 +3,30 @@ import { afterEach, beforeEach, it } from "node:test";
 import { closePage, componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
 import { bulletAction, openOutline, row } from "./outline-helpers.ts";
-import { ensureLoom, findEdges } from "./outline-view.node.ts";
+import { ensureLoom, findEdges, seedWebLinks } from "./outline-view.node.ts";
 
 beforeEach(ensureLoom);
 afterEach(closePage);
+
+it("renders root and bullet web URLs as new-tab links without changing Loom link navigation", async () => {
+	await seedWebLinks();
+	const page = await componentPage({ as: "editor" });
+	await openOutline(page);
+	const rootLink = page.screen.getByRole("link", { name: "https://example.com/root" });
+	const bullet = within(row("edg_two"));
+	const bulletLink = bullet.getByRole("link", { name: "https://example.org/bullet" });
+	for (const link of [rootLink, bulletLink]) {
+		assert.equal(link.getAttribute("href"), link.textContent);
+		assert.equal(link.getAttribute("target"), "_blank");
+		assert.equal(link.getAttribute("rel"), "noopener noreferrer");
+	}
+	await page.user.click(bullet.getByRole("button", { name: "See" }));
+	assert.ok(document.activeElement instanceof HTMLTextAreaElement);
+	assert.match(document.activeElement.value, /https:\/\/example\.org\/bullet/);
+	await page.user.keyboard("{Escape}");
+	await page.user.click(bullet.getByRole("button", { name: "Gish" }));
+	await page.screen.findByRole("heading", { name: "Gish" });
+});
 
 it("adds an inline link to an existing block atomically and hoists through it", async () => {
 	const page = await componentPage({ as: "editor" });

@@ -345,6 +345,10 @@
 	cursor: pointer;
 }
 
+.webLink {
+	overflow-wrap: anywhere;
+}
+
 .missingTarget {
 	display: flex;
 	flex-wrap: wrap;

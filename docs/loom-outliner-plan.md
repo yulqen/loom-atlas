@@ -201,6 +201,13 @@ Use stable IDs; never renumber an unknown after creating it.
 - **Evidence:** `outline-view.tsx` and `link-pickers.tsx` retain block search and its kind filter, and the **Write a bullet…** row appends an unsaved child using the existing editor. It sits after the root body or existing bullets and before Related, works by pointer and keyboard, and is not shown without edit access. Saving and failure feedback remain. `test/outline-helpers.ts` exercises opening a root by search; `test/outline-switch.test.tsx` verifies the pared-back header and that starting and dismissing a draft under a childless root performs no writes. Existing write/inline-link tests exercise click-to-write and persistence.
 - **Verification:** Atlas TypeScript, Biome, plugin checks, and 48/48 unit tests passed. All 27 Outline browser cases passed across the main run and a serial retry of cases interrupted by browser/esbuild startup failures. `pi-roam apply` reloaded Atlas on server, worker and web; no Loom restart was required.
 
+### R-030 — Web URLs in Outline
+
+- **Main LLM decision:** external research **not needed**. Lemon clarified that only web URLs should open in a new tab; native browser links and local tests cover this change.
+- **Targeted question:** Can root and bullet text open web URLs in a new tab while ordinary text remains editable and Loom references still hoist in place?
+- **Evidence:** `inline-links.ts` recognizes HTTP/HTTPS URLs for display after respecting Loom reference syntax; `inline-text.tsx` renders native new-tab anchors with `noopener noreferrer`. The change affects display only, not stored bodies or graph edges. `test/inline-links.test.ts` checks URL boundaries and scheme handling; `test/outline-inline-existing.test.tsx` covers root and bullet anchors, editing, and in-place Loom link navigation.
+- **Verification and rollout:** 50/50 Atlas unit tests and 9/9 relevant Outline browser tests passed, along with TypeScript, Biome and plugin checks. Atlas server and web reloaded via `pi-roam apply`; no Loom restart was needed.
+
 ## Proposed work
 
 ### Phase 0 — Structural, association, inline-link, and legacy-overlay semantics
